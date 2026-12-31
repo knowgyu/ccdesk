@@ -33,8 +33,8 @@ class RealWorld(World):
 
     def main(self):
         """입력이 가 있는 대화 칸의 글자."""
-        return "\n".join(self.inner("capture-pane", "-p", "-t", p["id"]) for p in self.panes(role="claude", active=1)
-                         if p["ccdesk"])
+        return "\n".join(self.inner("capture-pane", "-p", "-t", p["id"]) for p in self.panes(active=1)
+                         if p["ccdesk"] and p["role"] in ("claude", "guest"))
 
     def wait_main(self, pattern):
         return self.wait_until(lambda: re.search(pattern, self.main()), "대화 칸에 안 나와요: " + pattern)
@@ -113,6 +113,40 @@ class Ccdesk(Case):
         w.wait_mark("로그인 고치기", "●")
         w.click("로그인 고치기")
         w.wait_main("SLOW two")
+        w.wait_mark("로그인 고치기", "○")
+        self.assertEqual(w.rig.model.blocked, [])
+
+    def test_다른_창에서_작업_중인_대화를_가져왔다가_돌려보낸다(self):
+        w = self.ready()
+        w.inner("split-window", "-h", "-t", "work:0", "-c", w.shop)
+        mine = w.panes()[1]
+        text = lambda: w.inner("capture-pane", "-p", "-t", mine["id"])
+        w.type("claude")
+        w.key("Enter")
+        w.wait_until(lambda: re.search(PROMPT, text()), "입력 칸이 없어요")
+        w.type("로그인 고치기")
+        w.wait_until(lambda: "로그인 고치기" in text(), "안 쳐졌어요")
+        w.key("Enter")
+        w.wait_until(lambda: w.answers(), "답이 없어요")
+        w.type("SLOW one")
+        w.wait_until(lambda: "SLOW one" in text(), "안 쳐졌어요")
+        w.key("Enter")
+        w.wait_until(lambda: "slow slow" in text(), "작업을 시작하지 않았어요")
+        w.inner("select-pane", "-t", "work:0.0")
+        w.ccdesk()
+        w.wait_mark("로그인 고치기", SPINNER)
+        w.click("로그인 고치기")
+        w.wait_main("slow slow")
+        w.wait_mark("로그인 고치기", SPINNER)
+        self.assertEqual([p["id"] for p in w.slots()], [mine["id"]])
+        w.new_session(w.shop)
+        w.wait_until(lambda: w.panes(id=mine["id"])[0]["window_id"] == mine["window_id"], "안 돌아갔어요")
+        w.wait_mark("로그인 고치기", SPINNER)
+        w.rig.model.finish.set()
+        w.wait_mark("로그인 고치기", "●")
+        w.click("로그인 고치기")
+        w.wait_main("slow slow")
+        w.ask("둘째 질문")
         w.wait_mark("로그인 고치기", "○")
         self.assertEqual(w.rig.model.blocked, [])
 

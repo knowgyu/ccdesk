@@ -12,7 +12,9 @@ PARK = "ccdesk-bg"
 BODY = 40
 LIST, EMPTY, CLAUDE = "list", "empty", "claude"
 ENDED = "ended"  # Claude Code는 끝났고, 이유를 사용자가 아직 못 봤다.
-SLOTS = EMPTY, CLAUDE, ENDED
+GUEST = "guest"  # 사용자가 다른 창에서 켠 대화. 보는 동안만 가져온다.
+HOME = "home"  # GUEST가 원래 있던 자리를 지키는 칸
+SLOTS = EMPTY, CLAUDE, ENDED, GUEST
 NARROWEST = 20  # 나눈 칸 하나의 가장 좁은 폭
 
 # 입력이 다른 데 있어도 다음 대화가 열릴 칸은 굵게 보인다.
@@ -156,6 +158,8 @@ def merge(layout):
             _fit(hidden, slot)
             tmux.run("swap-pane", "-d", "-s", hidden, "-t", slot.id)
             tmux.run("kill-pane", "-t", hidden)
+        elif slot.role == GUEST:
+            _send_home(slot.id)
         else:
             tmux.run("kill-pane", "-t", slot.id)
     _set_next(keep.id, "")
@@ -207,9 +211,42 @@ def show(pane, move=False):
         tmux.run("swap-pane", "-d", "-s", pane, "-t", slot.id)
         if slot.role == EMPTY:
             tmux.run("kill-pane", "-t", slot.id)
+        elif slot.role == GUEST:
+            _send_home(slot.id)
     if slot.next:
         _set_next(pane, "")
     tmux.run("select-pane", "-t", pane)
+
+
+def bring(pane, sid, cwd):
+    """사용자가 다른 창에서 켠 칸을 가져온다. 그 자리에는 돌아올 때까지 자리를 지키는 칸을 둔다. 보이게 하려면 show를 부른다."""
+    panes = tmux.panes()
+    home = _new_hidden_pane(panes, "-c", tmux.literal(cwd), command=("_home", pane), role=HOME)
+    _fit(home, panes[pane])
+    tmux.tag(pane, sid=sid, home=home, role=GUEST)
+    tmux.run("swap-pane", "-d", "-s", home, "-t", pane)
+
+
+def give_back(pane, *note):
+    """가져온 칸을 원래 자리로 돌려보내고, 보이던 자리에는 빈 칸을 둔다."""
+    layout = Layout()
+    if layout.shows(pane):
+        empty = _new_hidden_pane(layout.panes, command=("_empty", *note), role=EMPTY)
+        _fit(empty, layout.panes[pane])
+        tmux.run("swap-pane", "-d", "-s", empty, "-t", pane)
+    _send_home(pane)
+
+
+def _send_home(pane):
+    layout = Layout()
+    home = layout.panes.get(layout.panes[pane].home)
+    tmux.untag(pane, "role", "sid", "home", "title", "folder")
+    if home and home.role == HOME:
+        tmux.run("swap-pane", "-d", "-s", pane, "-t", home.id)
+        tmux.run("kill-pane", "-t", home.id)  # 이 칸이 스스로 부르기도 하므로 맨 마지막에 한다.
+    else:  # 원래 자리를 닫았다. 새 창으로 내보낸다.
+        session = next(p.session for p in layout.panes.values() if p.window == layout.window)
+        tmux.run("break-pane", "-d", "-s", pane, "-t", "=" + session + ":")
 
 
 def focus(slot):

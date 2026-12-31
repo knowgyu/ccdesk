@@ -18,11 +18,15 @@ def open_conversation(app, conversation, side=None):
     if running:
         if not running.pane:
             raise tmux.Problem("이 tmux 밖에 이미 켜져 있어요. ×로 끄면 여기서 열 수 있어요.")
-        if layout.owns(running.pane):
-            _aim(layout, side)
-            desk.show(running.pane, move=side is not None)
-        else:
-            desk.go(running.pane)
+        here = layout.owns(running.pane) or layout.shows(running.pane)
+        if not here and layout.panes[running.pane].desk:
+            desk.go(running.pane)  # 사용자가 ccdesk 창을 직접 나눠서 켠 것이다.
+            return
+        _aim(layout, side)
+        if not here:
+            desk.bring(running.pane, running.sid, running.cwd)
+            app.titles.pop(running.pane, None)  # 돌아갈 때 지운 제목을 다시 단다.
+        desk.show(running.pane, move=side is not None)
         return
     ended = next((p for p in layout.panes.values() if p.role == desk.ENDED and p.sid == conversation.sid), None)
     if ended:
@@ -30,6 +34,13 @@ def open_conversation(app, conversation, side=None):
         desk.show(ended.id, move=side is not None)  # 안 보는 사이에 오류로 끝났으면 이유부터 보여준다.
         return
     _start(layout, conversation.cwd, conversation.sid, "--resume", side)
+
+
+def go_to_window(app, pane):
+    """사용자가 직접 켠 대화를 원래 창에서 본다."""
+    if app.layout.shows(pane):
+        desk.give_back(pane)
+    desk.go(pane)
 
 
 def close_conversation(app, sid):
@@ -44,6 +55,8 @@ def close_conversation(app, sid):
     with live.ending(running.pid):
         if layout.owns(running.pane):
             desk.close(running.pane, "대화를 껐어요.")
+        elif layout.shows(running.pane):
+            desk.give_back(running.pane, "대화를 껐어요.")  # 사용자의 셸은 남긴다.
         live.stop(running.pid)  # 뒤로 보낸 대화는 칸을 닫아도 남는다.
 
 

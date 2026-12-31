@@ -33,6 +33,7 @@ class App:
         self.menu = None  # 열린 우클릭 메뉴
         self.conversations, self.live, self.layout = [], {}, None
         self.titles = {}  # 칸 번호 -> 지금 달아 둔 (제목, 폴더 이름)
+        self.quiet = {}  # 대화가 끝난 가져온 칸 -> 그것을 처음 본 때
         self.asked = ""  # 한 번 더 누르면 끌 대화
         self.watch = live.Watch()
         self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
@@ -75,6 +76,19 @@ class App:
             # /clear로 번호가 바뀌면 칸의 표시도 따라간다.
             if self.layout.owns(r.pane) and self.layout.panes[r.pane].sid != r.sid:
                 tmux.tag(r.pane, sid=r.sid)
+        self.return_ended()
+
+    def return_ended(self):
+        """가져온 칸에서 대화가 끝나 셸만 남았으면 원래 자리로 돌려보낸다. 기록을 잠깐 못 읽은 것일 수 있어 기다려 본다."""
+        running = {r.pane for r in self.live.values()}
+        now = time.monotonic()
+        self.quiet = {p.id: self.quiet.get(p.id, now) for p in self.layout.slots
+                      if p.role == desk.GUEST and p.id not in running}
+        ended = [pane for pane, since in self.quiet.items() if now - since > 0.8]
+        for pane in ended:
+            desk.give_back(pane, "Claude Code가 끝났어요.")
+        if ended:
+            self.layout = desk.Layout()
 
     def set_titles(self):
         """칸 위의 제목 줄을 목록에 나오는 제목과 맞춘다. 바뀐 것만 다시 단다."""
@@ -84,7 +98,7 @@ class App:
         for p in self.layout.panes.values():
             if p.role == desk.EMPTY:
                 self.titles[p.id] = "빈 칸", ""
-            elif p.role in (desk.CLAUDE, desk.ENDED):
+            elif p.role in (desk.CLAUDE, desk.ENDED) or p.role == desk.GUEST and self.layout.shows(p.id):
                 self.titles[p.id] = shown.get(sids.get(p.id, p.sid), ("새 세션", ""))
         for pane, title in self.titles.items():
             if before.get(pane) != title:

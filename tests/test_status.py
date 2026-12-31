@@ -170,40 +170,6 @@ class Folded(Case):
 
 
 class Elsewhere(Case):
-    def test_다른_창에_켜둔_대화를_누르면_그_창으로_간다(self):
-        w = self.world()
-        sid = w.conversation(w.folder("shop-api"), "로그인 고치기")
-        w.inner("split-window", "-t", "work:0")
-        w.type("clear; %s --resume %s" % (w.fake, sid))
-        w.key("Enter")
-        w.wait_for("가짜 Claude --resume " + sid)
-        w.inner("select-pane", "-t", "work:0.0")
-        w.ccdesk()
-        w.wait_mark("로그인 고치기", "○")
-        before = w.panes()
-        w.click("로그인 고치기")
-        w.wait_for("가짜 Claude --resume " + sid)
-        w.type("왔어요")
-        w.key("Enter")
-        w.wait_for("받음: 왔어요")
-        self.assertEqual([(p["id"], p["window_id"], p["left"], p["width"]) for p in w.panes()],
-                         [(p["id"], p["window_id"], p["left"], p["width"]) for p in before])
-        self.assertEqual(len(w.launches()), 1)
-        # 다른 창의 대화도 보는 중에 끝났으면 끝남이 아니고, 안 보는 사이에 끝났으면 끝남이다.
-        w.key("C-b", "1")
-        w.wait_mark("로그인 고치기", "○")
-        w.set_status(sid, "busy")
-        w.wait_mark("로그인 고치기", SPINNER)
-        w.set_status(sid, "idle")
-        w.wait_mark("로그인 고치기", "●")
-
-        # 끄면 Claude Code만 끝나고 사용자의 셸과 칸은 남는다.
-        pid = w.launches()[0]["pid"]
-        w.press_close("로그인 고치기")
-        w.wait_until(lambda: gone(pid), "안 꺼졌어요")
-        w.wait_mark("로그인 고치기", "")
-        self.assertEqual(len(w.panes()), len(before))
-
     def test_이_tmux_밖에_켜져_있으면_안내만_한다(self):
         w = self.world()
         sid = w.conversation(w.folder("shop-api"), "로그인 고치기")

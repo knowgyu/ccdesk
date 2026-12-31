@@ -21,7 +21,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 PROGRAM = None  # run.py가 정한다: 시험할 ccdesk 파일이나 폴더
 TIMEOUT = 20
 SPINNER = "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"
-SLOTS = "empty", "claude", "ended"  # 대화 자리에 놓이는 칸
+SLOTS = "empty", "claude", "ended", "guest"  # 대화 자리에 놓이는 칸
 
 # 사용자가 이미 쓰는 설정을 흉내 낸다. 시험이 끝나면 그대로인지 확인한다.
 USER_CONF = """

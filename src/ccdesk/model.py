@@ -153,8 +153,12 @@ def conversation_row(app, c):
     open_it, close = partial(actions.open_conversation, conversation=c), partial(actions.close_conversation, sid=c.sid)
     menu = [Button("왼쪽에 열기", partial(open_it, side=actions.LEFT)),
             Button("오른쪽에 열기", partial(open_it, side=actions.RIGHT))]
+    if running:
+        if running.pane and not app.layout.owns(running.pane):
+            menu.append(Button("원래 창으로 가기", partial(actions.go_to_window, pane=running.pane)))
+        menu.append(Button("끄기", close))
     return Row(c.title, open_it,
                style="current" if here else "", mark=mark_of(status), mark_style=status if status in URGENT else "",
                buttons=[Button("×", close, app.asked == c.sid)] if running else (),
-               menu=[*menu, Button("끄기", close)] if running else menu,
+               menu=menu,
                note="" if running else ago(time.time() - c.time), key=c.sid)

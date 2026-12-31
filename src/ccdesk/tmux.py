@@ -41,6 +41,7 @@ FIELDS = {
     "role": ("#{@ccdesk_role}", str),
     "sid": ("#{@ccdesk_sid}", str),
     "status": ("#{@ccdesk_status}", str),
+    "home": ("#{@ccdesk_home}", str),
     "cwd": ("#{@ccdesk_cwd}", str),
     "since": ("#{@ccdesk_since}", number),
 }
@@ -138,6 +139,11 @@ def tag(pane, **values):
     """칸에 ccdesk 표시를 남긴다: tag(pane, role=..., sid=...)."""
     for name, value in values.items():
         run("set-option", "-p", "-t", pane, "@ccdesk_" + name, value)
+
+
+def untag(pane, *names):
+    for name in names:
+        run("set-option", "-p", "-u", "-t", pane, "@ccdesk_" + name)
 
 
 def program(*args):

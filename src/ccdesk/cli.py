@@ -29,6 +29,8 @@ def main():
             launch.run(args)
         elif command == "_empty":
             launch.empty(*args)
+        elif command == "_home":
+            launch.home(*args)
         else:
             sys.exit(USAGE)
     except tmux.Problem as e:

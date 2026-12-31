@@ -54,6 +54,24 @@ def run(args):
         _stay()
 
 
+def home(guest):
+    """가져간 대화의 자리를 지킨다. Enter를 누르면 돌아오고, 대화 칸이 없어지면 그 자리에서 셸을 켠다."""
+    before = termios.tcgetattr(0)
+    _say(["이 대화는 ccdesk에서 보고 있어요.", "Enter를 누르면 여기로 돌아와요."], clear=True, hint=False)
+    while guest in tmux.panes():
+        if select.select([0], [], [], 1)[0]:
+            typed = os.read(0, 1024)
+            if not typed:
+                return
+            if b"\r" in typed:
+                desk.give_back(guest)
+    termios.tcsetattr(0, termios.TCSANOW, before)
+    tmux.untag(os.environ["TMUX_PANE"], "role")
+    print(RESET + "\033[2J\033[H\033[?25hccdesk에서 이 대화를 닫았어요. ccdesk 목록에서 다시 열 수 있어요.", flush=True)
+    shell = tmux.run("show-options", "-gv", "default-shell") or "/bin/sh"
+    os.execv(shell, ["-" + os.path.basename(shell)])
+
+
 def empty(*lines):
     _say(lines, clear=True)
     _stay()
@@ -81,14 +99,14 @@ def _seen(code):
     return True
 
 
-def _say(lines, clear):
+def _say(lines, clear, hint=True):
     tty.setraw(0, termios.TCSANOW)
     if clear:
         start = "\033[2J\033[H"
     else:
         start = "\033[%d;1H" % _last_line()
     room = max(10, os.get_terminal_size().columns - 4)
-    shown = [part for line in [*lines, "왼쪽에서 대화를 골라 주세요."] for part in text.wrap(line, room) or [""]]
+    shown = [part for line in [*lines, *(["왼쪽에서 대화를 골라 주세요."] if hint else [])] for part in text.wrap(line, room) or [""]]
     print(RESET + start + "\r\n" + "".join("\r\n   " + s for s in shown) + "\033[?25l", end="", flush=True)
 
 
