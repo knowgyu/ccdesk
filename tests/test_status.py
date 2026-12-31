@@ -146,7 +146,7 @@ class Folded(Case):
             w.start(title)
             w.wait_mark(title, "○")
         w.click((4, w.list_lines().index(w.row("shop-api"))))
-        w.wait_for("  shop-api +▸ 1개")  # 켜둔 대화는 작업 중에 따로 나온다.
+        w.wait_for("  shop-api +▸ 1")  # 켜둔 대화는 작업 중에 따로 나온다.
 
         w.set_status(sids[2], "waiting")
         w.wait_mark("테스트 추가", "!")

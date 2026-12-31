@@ -84,6 +84,83 @@ class Working(Tidy):
         self.wait_items(w, "shop-api", "로그인", "배포", "엑셀")
 
 
+class TwoLines(Tidy):
+    def under(self, w, title):
+        """제목 바로 아랫줄."""
+        lines = w.list_lines()
+        return next((b.strip() for a, b in zip(lines, lines[1:]) if title in a), "")
+
+    def wait_under(self, w, title, text):
+        w.wait_until(lambda: w.row(title) and self.under(w, title) == text, lambda: "아랫줄이 달라요: " + self.under(w, title))
+
+    def test_작업_중인_대화는_아랫줄에_상태와_폴더가_나온다(self):
+        w = self.desk(talked=True)
+        w.start("로그인")
+        self.wait_under(w, "로그인", "쉬는 중 · shop-api")
+        self.assertRegex("\n".join(w.list_lines()), r"작업 중 +1 *\n")
+        for status, text in (("busy", "작업 중 · shop-api"), ("waiting", "답을 기다려요 · shop-api")):
+            w.set_status(self.sids[0], status)
+            self.wait_under(w, "로그인", text)
+        w.start("배포")
+        w.set_status(self.sids[0], "idle")
+        self.wait_under(w, "로그인", "끝났어요 · shop-api")
+        # 순서는 상태가 바뀌어도 그대로다.
+        self.wait_items(w, "작업 중", "로그인", "배포", "shop-api", "엑셀")
+
+    def test_두_줄이_한_줄처럼_눌리고_밝아지고_방향키로는_한_번에_넘어간다(self):
+        w = self.desk(talked=True)
+        for title in ("로그인", "배포"):
+            w.start(title)
+            w.wait_until(lambda: self.under(w, title).startswith("쉬는"), "두 줄이 아니에요")
+        y = w.list_lines().index(w.row("로그인"))
+        w.move(12, y + 1)
+        for row in (y, y + 1):
+            w.wait_until(lambda: {c[2] for c in w.styles()[row][:34]} == {"236"}, "같이 안 밝아져요")
+        w.wait_until(lambda: "×" in w.list_lines()[y], "×가 없어요")
+        w.click((12, y + 1))
+        w.wait_for("가짜 Claude --resume " + self.sids[0])
+        w.click((12, y + 1), button=2)
+        w.wait_for("맨 위에 고정")
+        w.key("Escape")
+        w.wait_gone("맨 위에 고정")
+        w.inner("select-pane", "-t", w.panes(role="list")[0]["id"])
+        w.key("Down", "Enter")
+        w.wait_for("가짜 Claude --resume " + self.sids[1])
+
+    def test_촘촘하게_보면_한_줄이다(self):
+        w = self.world()
+        w.save(spacing="compact")
+        w.conversation(w.folder("shop-api"), "로그인")
+        w.ccdesk()
+        w.start("로그인")
+        w.wait_mark("로그인", "○")
+        self.assertNotIn("쉬는 중", w.screen())
+
+    def test_다_작업_중인_폴더는_맨_아래로_간다(self):
+        w = self.world()
+        w.conversation(w.folder("shop-api"), "로그인")
+        w.conversation(w.folder("data-tools"), "엑셀", age=60)
+        w.ccdesk()
+        w.start("로그인")
+        self.wait_items(w, "작업 중", "로그인", "data-tools", "엑셀", "shop-api")
+
+
+class Colours(Tidy):
+    def look(self, w):
+        w.start("로그인")
+        w.wait_mark("로그인", "○")
+        y = w.list_lines().index(w.row("로그인"))
+        w.wait_until(lambda: w.styles(raw=True)[y][0][0] == "▌", "막대가 없어요")
+        styles = w.styles(raw=True)
+        return styles[y][0][2], styles[25][3][2]
+
+    def test_색을_그대로_내는_터미널에서는_푸른_색조를_쓴다(self):
+        self.assertEqual(self.look(self.desk(talked=True)), ("48;50;63", "31;32;41"))
+
+    def test_256색_터미널에서는_가까운_회색을_쓴다(self):
+        self.assertEqual(self.look(self.desk(talked=True, term="xterm-256color")), ("237", "235"))
+
+
 class Pin(Tidy):
     def test_고정하면_맨_위에_있고_다시_켜도_그대로다(self):
         w = self.desk()
@@ -108,9 +185,9 @@ class Archive(Tidy):
         for title in ("배포", "엑셀"):
             self.menu(w, title, "보관")
             w.wait_until(lambda: title not in w.list_items(), "안 숨었어요")
-        self.wait_items(w, "shop-api", "로그인", "보관함 2개")
+        self.wait_items(w, "shop-api", "로그인", "보관함")
         w.reopen()
-        w.click("보관함 2개")
+        w.click("보관함")
         w.wait_for("돌아가기")
         self.wait_items(w, "← 돌아가기", "보관함", "엑셀", "배포")
         self.menu(w, "배포", "꺼내기")
@@ -128,7 +205,7 @@ class Archive(Tidy):
         w.wait_for("한 번 더")
         self.assertFalse(gone(pid))
         self.menu(w, "로그인", "보관")
-        self.wait_items(w, "shop-api", "배포", "엑셀", "보관함 1개")
+        self.wait_items(w, "shop-api", "배포", "엑셀", "보관함")
         self.assertTrue(gone(pid))
 
 
@@ -162,7 +239,7 @@ class Delete(Tidy):
     def test_보관함에서도_지운다(self):
         w = self.desk()
         self.menu(w, "배포", "보관")
-        w.click("보관함 1개")
+        w.click("보관함")
         path = w.transcript(self.sids[1])
         self.menu(w, "배포", "삭제")
         w.wait_for("되돌릴 수 없어요")

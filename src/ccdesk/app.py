@@ -1,4 +1,5 @@
 """목록 칸의 프로세스: 읽고, 그리고, 입력을 동작으로 잇는다."""
+import contextlib
 import curses
 import os
 import time
@@ -38,6 +39,7 @@ class App:
         self.asked = ""  # 한 번 더 누르면 끌 대화. 지울 것이면 ("delete", 대화)
         self.saved = set()  # 기록이 있는 대화
         self.working = set()  # 켠 뒤로 말을 건 대화
+        self.since = {}  # 대화 -> (지금 상태, 그 상태가 된 것을 본 때). 처음부터 그 상태였으면 때는 None이다.
         self.unused = {}  # 말을 걸지 않고 떠난 대화 -> 떠난 것을 처음 본 때
         self.watch = live.Watch()
         self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
@@ -56,6 +58,11 @@ class App:
             background = self.screen.paint(rich)
             for option in ("window-style", "window-active-style"):
                 tmux.run("set-option", "-p", "-t", me, option, background)
+        tinted = rich and tmux.colours_all(clients)
+        if tinted != self.screen.tinted:
+            with contextlib.suppress(tmux.Problem):  # 칸의 색을 바꾸는 기능이 없는 tmux다.
+                for option, colour in self.screen.tint(tinted).items():
+                    tmux.run("set-option", "-p", *([] if colour else ["-u"]), "-t", me, option, *([colour] if colour else []))
 
     def refresh(self):
         self.match_colours()
@@ -75,6 +82,12 @@ class App:
         talked = {c.sid: c.talked for c in self.conversations}
         self.working = {sid for sid, r in self.live.items()
                         if sid in self.working or r.status in model.URGENT or talked.get(sid, 0) > r.time}
+
+        first = not self.since
+        for sid, r in self.live.items():
+            if self.since.get(sid, ("",))[0] != r.status:
+                self.since[sid] = r.status, None if first or sid not in self.since else time.monotonic()
+        self.since = {sid: s for sid, s in self.since.items() if sid in self.live}
 
     def close_unused(self):
         """구경만 하고 다른 대화로 넘어간 것은 끈다. 상태를 모르거나 사용자가 다른 창에서 켠 것은 두고 본다."""
@@ -245,7 +258,7 @@ class App:
             self.refresh()  # 방금 목록으로 입력이 옮겨 왔다.
         rows = [r for r in self.page.rows(self) if r.action]
         stops = [r for r in self.page.header(self) if r.action] + rows
-        names = [row_name(r) for r in stops]
+        names = list(dict.fromkeys(row_name(r) for r in stops))
         if self.cursor not in names:
             # 보고 있는 대화에서 출발한다. 없으면 목록의 첫 줄을 고른다.
             here = next((r for r in rows if r.style == "current"), None)

@@ -12,6 +12,8 @@ SPIN = 0.15
 MARKS = {live.WAITING: "!", live.FINISHED: "●", live.IDLE: "○", live.UNKNOWN: "·", "off": " "}
 URGENT = live.WAITING, live.FINISHED, live.BUSY  # 색을 넣어 알리는 상태. 급한 것부터다.
 STARTING = 5  # Claude Code가 켜져서 기록을 남길 때까지 넉넉히 잡은 시간
+STATES = {live.WAITING: "답을 기다려요", live.FINISHED: "끝났어요", live.BUSY: "작업 중", live.IDLE: "쉬는 중",
+          live.UNKNOWN: "켜져 있어요"}
 FEW = 5  # 폴더마다 처음에 보여줄 대화 수
 
 
@@ -48,19 +50,20 @@ class ListPage:
         rows = []
         for name, conversations in (("고정", pinned), ("작업 중", working)):
             if conversations:
-                rows += [*(rows and gap), Row(name, style="folder"), *(conversation_row(app, c) for c in conversations)]
+                rows += [*(rows and gap), Row(name, style="folder", note=str(len(conversations)))]
+                for c in conversations:
+                    rows += conversation_rows(app, c)
         above = {c.sid for c in pinned + working}
-        for cwd, conversations in self._folders(app.conversations):
-            conversations = [c for c in conversations if c.sid in found]
-            if not conversations:
-                continue
-            conversations = [c for c in conversations if c.sid not in above]
+        shown = [(cwd, [c for c in all_ if c.sid in found]) for cwd, all_ in self._folders(app.conversations)]
+        rest = [(cwd, [c for c in all_ if c.sid not in above]) for cwd, all_ in shown if all_]
+        for cwd, conversations in sorted(rest, key=lambda f: not f[1]):  # 다 위로 올라간 폴더는 끝에 둔다.
+            count = str(len(conversations) or "")
             rows += rows and gap
             if cwd in folded:
                 self.unfolded.discard(cwd)
-                rows.append(folder_row(cwd, "펴기")._replace(note="▸ %d개" % len(conversations)))
+                rows.append(folder_row(cwd, "펴기")._replace(note="▸ " + count))
                 continue
-            rows.append(folder_row(cwd, "접기"))
+            rows.append(folder_row(cwd, "접기")._replace(note=count))
             some = [c for i, c in enumerate(conversations)
                     if i < FEW or cwd in self.unfolded or c.sid in self.kept]
             rows += [conversation_row(app, c) for c in some]
@@ -68,7 +71,7 @@ class ListPage:
                 rows.append(Row("… %d개 더" % (len(conversations) - len(some)),
                                 lambda app, cwd=cwd: self.unfolded.add(cwd), style="dim", mark=" ", key=("more", cwd)))
         if archived:
-            rows += [*(rows and gap), Row("보관함 %d개" % len(archived), open_archive, style="dim", key="archive")]
+            rows += [*(rows and gap), Row("보관함", open_archive, style="dim", note=str(len(archived)), key="archive")]
         return rows
 
     def menu(self, app):
@@ -165,6 +168,22 @@ def most_urgent(app, conversations):
 
 def mark_of(status):
     return SPINNER[int(time.monotonic() / SPIN) % len(SPINNER)] if status == live.BUSY else MARKS[status]
+
+
+def conversation_rows(app, c):
+    """작업 중인 대화는 아랫줄에 상태와 폴더를 적는다. 촘촘하게 볼 때는 한 줄이다."""
+    row = conversation_row(app, c)
+    running = app.live.get(c.sid)
+    if not running or c.sid not in app.working or store.get("spacing") == "compact":
+        return [row]
+    since = app.since.get(c.sid, ("", None))[1]
+    said = STATES[running.status]
+    if running.status == live.BUSY and since and time.monotonic() - since >= 60:
+        said += " " + ago(time.monotonic() - since)
+    where = folder_name(c.folder) + (" ⎇ " + c.tree if c.tree else "")
+    return [row._replace(note=""),
+            Row(" · " + where, row.action, row.style, mark_style=row.mark_style, menu=row.menu, key=row.key,
+                lead=said, under=True)]
 
 
 def conversation_row(app, c):

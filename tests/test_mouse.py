@@ -1,4 +1,5 @@
 """마우스 올리기와 우클릭 메뉴."""
+import re
 import time
 
 from harness import Case, gone
@@ -30,7 +31,7 @@ class Mouse(Case):
         w.wait_until(lambda: self.fill(w, y) == {colour}, lambda: "%d줄의 배경이 %s" % (y, self.fill(w, y)))
 
     def y(self, w, title):
-        return w.wait_until(lambda: next((y for y, l in enumerate(w.list_lines()) if title in l and "+ " not in l), None),
+        return w.wait_until(lambda: next((y for y, l in enumerate(w.list_lines()) if title in l and "+ " not in l and not re.search(r"\S · ", l)), None),
                             "줄이 없어요: " + title)
 
     def menu(self, w, title, *labels):

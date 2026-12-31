@@ -18,6 +18,8 @@ import unittest
 import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent / "src"))
+from ccdesk.screen import TINTS
 PROGRAM = None  # run.py가 정한다: 시험할 ccdesk 파일이나 폴더
 TIMEOUT = 20
 SPINNER = "[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]"
@@ -49,10 +51,11 @@ class Case(unittest.TestCase):
 
 
 class World:
-    def __init__(self, cols=120, rows=30, conf="", env=(), eight_colours=False):
+    def __init__(self, cols=120, rows=30, conf="", env=(), eight_colours=False, term=""):
         """conf는 사용자의 tmux 설정에 더할 줄, env는 사용자의 셸에 더할 환경 변수.
 
-        eight_colours면 8색만 되는 터미널에서 붙는다. 이때는 resize를 쓸 수 없다."""
+        eight_colours면 8색만 되는 터미널에서 붙는다. 이때는 resize를 쓸 수 없다. term을 주면 그 TERM으로 같은 흉내를 낸다."""
+        term = "xterm" if eight_colours else term
         self.clicked = None, 0  # 마지막으로 누른 단추와 시각
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="ccd-"))
         self.home = self.dir / "home"
@@ -75,13 +78,13 @@ class World:
                        "-x", cols, "-y", rows, "bash")
             self.user_state_before = self.user_state()
             attach = "tmux -u -L inner attach -t work"
-            if eight_colours:
-                attach = shlex.join([sys.executable, str(HERE / "eight_colours.py"),
+            if term:
+                attach = shlex.join([sys.executable, str(HERE / "eight_colours.py"), term,
                                      str(cols), str(rows), *attach.split()])
             self.outer("-f", self.dir / "outer.conf", "new-session", "-d", "-s", "o",
                        "-x", cols, "-y", rows, "env -u TMUX " + attach)
             self.wait_for("$")
-            if eight_colours:  # 붙은 직후에 친 글자는 사라질 수 있다.
+            if term:  # 붙은 직후에 친 글자는 사라질 수 있다.
                 self.wait_until(lambda: self.type("x") or "$ x" in self.screen(), "글자가 안 쳐져요")
                 self.key("C-u")
         except BaseException:
@@ -285,8 +288,11 @@ class World:
         """바깥 화면 전체. styled면 색 신호까지."""
         return self.outer("capture-pane", "-p", "-t", "o", *(["-e"] if styled else []))
 
-    def styles(self):
-        """화면의 줄마다 [(글자, 글자색, 배경색, 효과)]. 한글은 두 칸 가운데 앞 칸에만 있다."""
+    def styles(self, raw=False):
+        """화면의 줄마다 [(글자, 글자색, 배경색, 효과)]. 한글은 두 칸 가운데 앞 칸에만 있다.
+
+        ccdesk가 색조를 바꾼 색은 원래 색 번호로 돌려 적는다. raw면 그대로 적는다."""
+        tints = {} if raw else {";".join(str(int(c[i:i + 2], 16)) for i in (1, 3, 5)): str(n) for n, c in TINTS.items()}
         out = []
         fg = bg = ""
         effects = set()
@@ -304,6 +310,7 @@ class World:
                     elif code in (38, 48):
                         size = 2 if codes[0] == "5" else 4
                         colour, codes = ";".join(codes[1:size]), codes[size:]
+                        colour = tints.get(colour, colour)
                         fg, bg = (colour, bg) if code == 38 else (fg, colour)
                     elif 30 <= code <= 37 or code == 39:
                         fg = "" if code == 39 else "basic%d" % (code - 30)
@@ -319,17 +326,17 @@ class World:
     def list_lines(self):
         """목록 칸의 줄들. 몇 번째인지가 화면의 y와 같다."""
         pane = self.panes(role="list")[0]
-        return [""] * int(pane["top"]) + self.inner("capture-pane", "-p", "-t", pane["id"]).splitlines()
+        return [""] * int(pane["top"]) + self.inner("capture-pane", "-p", "-t", pane["id"]).replace("▌", " ").splitlines()
 
     def list_body(self):
-        """위에 고정된 줄을 뺀 목록. 뒤쪽 빈칸과 단추는 뗀다."""
-        lines = [re.sub(r" +[+×]?$", "", line) for line in self.list_lines()]
+        """위에 고정된 줄을 뺀 목록. 뒤쪽 빈칸과 단추, 대화 수는 뗀다."""
+        lines = [re.sub(r"( {2,}\d+)?( +[+×])? *$", "", line) for line in self.list_lines()]
         while lines and not lines[0]:
             lines.pop(0)
         return lines[lines.index("") + 1:] if "" in lines else []
 
     def row(self, title):
-        return next((l for l in self.list_lines() if title in l and "+ " not in l), "")
+        return next((l for l in self.list_lines() if title in l and "+ " not in l and not re.search(r"\S · ", l)), "")
 
     def wait_mark(self, title, mark):
         """제목 앞 표시가 mark가 될 때까지 기다린다. 빈 글자는 꺼진 대화다."""
@@ -338,9 +345,9 @@ class World:
 
     def list_items(self):
         """목록의 폴더와 대화 이름만. 위쪽 단추 줄, 상태 표시, 줄 끝의 단추와 시간은 뺀다."""
-        lines = [re.sub(r"^  [!●○·⠀-⣿] |( +(방금|\d+(분|시간|일|주|달|년)))?( +[+×])? *$", "", l).strip()
+        lines = [re.sub(r"^  [!●○·⠀-⣿] |( +▸)?( +(방금|\d+(분|시간|일|주|달|년)?))?( +[+×])? *$", "", l).strip()
                  for l in self.list_lines()]
-        return [l for l in lines if l and not l.startswith(("+ 새 세션", "◫"))]
+        return [l for l in lines if l and " · " not in l and not l.startswith(("+ 새 세션", "◫"))]
 
     def find(self, text):
         """글자가 처음 나오는 칸의 (x, y). 나올 때까지 기다린다. 맨 윗줄은 제목 줄이라 나중에 본다."""

@@ -184,11 +184,11 @@ class Ccdesk(Case):
         w.new_session(w.shop)
         w.ask("첫 질문")
         w.ask("WORKTREE")
-        w.wait_until(lambda: "⎇ pay-fix" in w.row("첫 질문"), "worktree 이름이 없어요")
+        w.wait_until(lambda: w.row("첫 질문") and "쉬는 중 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
         w.say("/clear")
         w.wait_until(lambda: "첫 질문" not in w.main(), "화면이 안 비워졌어요")
         w.ask("둘째 질문")
-        w.wait_until(lambda: "⎇ pay-fix" in w.row("둘째 질문"), "worktree 이름이 없어요")
+        w.wait_until(lambda: w.row("둘째 질문") and "쉬는 중 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
         self.assertEqual(w.list_items().count("pay-fix"), 0)
         w.wait_mark("둘째 질문", "○")
         w.click("첫 질문")  # worktree가 살아 있을 때

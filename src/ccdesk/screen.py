@@ -14,8 +14,8 @@ MIN_NOTED = 12  # 제목 자리가 이보다 좁으면 제목을 자르는 대�
 # 줄과 표시에 같이 쓰는 이름: 256색 글자색, 적은 색일 때 (글자색, 효과)
 STYLES = {
     "": (-1, (-1, 0)),  # 바탕의 글자색 그대로
-    "dim": (103, (-1, curses.A_DIM)),
-    "folder": (103, (-1, curses.A_BOLD)),
+    "dim": (102, (-1, curses.A_DIM)),
+    "folder": (146, (-1, curses.A_BOLD)),
     "input": (-1, (-1, 0)),
     "accent": (110, (curses.COLOR_CYAN, 0)),
     "busy": (110, (curses.COLOR_CYAN, 0)),
@@ -31,6 +31,10 @@ STYLES = {
 # 줄 전체를 칠하는 배경색
 FILLS = {"current": 237, "cursor": 60, "hover": 236, "current hover": 238, "menu": 240, "menu hover": 60}
 BACKGROUND = "fg=colour252,bg=colour235"
+BAR = "▌"  # 보고 있는 대화의 왼쪽 끝
+# 원하는 색을 그대로 내는 터미널에서는 목록 칸에서만 이 번호들의 색을 바꿔 쓴다.
+TINTS = {102: "#8087a0", 146: "#aab0c8", 235: "#1f2029", 236: "#282a36", 237: "#30323f", 238: "#383b4a",
+         240: "#3d4052", 60: "#46507a"}
 
 
 # 마우스 신호의 종류. MOVE는 누르지 않고 움직인 것, OTHER는 끌기처럼 하는 일이 없는 것이다.
@@ -61,6 +65,7 @@ class Screen:
         self.top = 0  # 맨 위에 보이는 줄
         self.reveal = False  # 다음에 그릴 때 고른 줄이 보이게 넘긴다
         self.rich = None
+        self.tinted = None
         self.pairs = {}
 
     def paint(self, rich):
@@ -68,13 +73,18 @@ class Screen:
         self.rich = rich
         return BACKGROUND if rich and curses.COLORS >= 256 else "default"
 
+    def tint(self, wanted):
+        """푸른 색조를 쓸지 정하고, 목록 칸에 줄 tmux 설정을 돌려준다. 빈 글자는 지울 설정이다."""
+        self.tinted = wanted
+        return {"pane-colours[%d]" % i: colour if wanted else "" for i, colour in TINTS.items()}
+
     def _style(self, name, row=""):
         """row 모양의 줄 위에 name 모양으로 쓸 때의 속성."""
         if row == "cursor" and name == "dim" or row in FILLS and row != "hover" and not self.rich:
             name = row  # 이 바탕에서는 다른 색이 잘 안 보인다.
         colour, (basic, effect) = STYLES[name]
         if self.rich and curses.COLORS >= 256:
-            return self._pair(colour, FILLS.get(row, -1))
+            return self._pair(colour, FILLS.get(row, -1)) | (curses.A_BOLD if name == "folder" else 0)
         return self._pair(basic, -1) | effect
 
     def _pair(self, fg, bg):
@@ -105,16 +115,21 @@ class Screen:
         fixed = [*header, *([None] if header else [])]
         room = max(0, bottom - len(fixed))
         if self.reveal and cursor in map(row_name, rows):
-            at = [row_name(r) for r in rows].index(cursor)
-            self.top = min(at, max(self.top, at - room + 1))
+            names = [row_name(r) for r in rows]
+            at = names.index(cursor)
+            self.top = min(at, max(self.top, at + names.count(cursor) - room))
         self.reveal = False
         self.top = max(0, min(self.top, len(rows) - room))
-        for y, row in enumerate([*fixed, *rows[self.top:]][:max(0, bottom)]):
+        seen = [*fixed, *rows[self.top:]][:max(0, bottom)]
+        pointed = menu.name if menu else None
+        if pointer and not menu and pointer[0] < width and pointer[1] < len(seen) and seen[pointer[1]]:
+            pointed = row_name(seen[pointer[1]])
+        for y, row in enumerate(seen):
             if row:
                 self.lines[y] = row
                 is_cursor = cursor is not None and row_name(row) == cursor
                 pointer_x = pointer[0] if pointer and pointer[1] == y and pointer[0] < width and not menu else -1
-                hovered = bool(row.action) and (pointer_x >= 0 or bool(menu) and menu.name == row_name(row))
+                hovered = bool(row.action) and row_name(row) == pointed
                 self._row(y, row._replace(style="cursor") if is_cursor else row, width, hovered, pointer_x, buttons)
         for y, line in enumerate(lines, max(0, bottom)):
             self._put(y, 2, line, curses.A_BOLD)
@@ -150,31 +165,41 @@ class Screen:
         if hovered and fill != "cursor":
             fill = "current hover" if fill else "hover"
         style = self._style(row.style if row.style == "accent" else fill or row.style, fill)
-        x = 4 if row.mark and row.mark_at == 2 else 2
+        x = 4 if row.under or row.mark and row.mark_at == 2 else 2
         right = width - BUTTON_WIDTH * len(row.buttons)
         if row.text and right - x < MIN_TEXT:
             row, right = row._replace(buttons=()), width
-        if row.note and right - text.width(row.note) - x < min(MIN_NOTED, text.width(text.clean(row.text)) + 2):
+        shown = [b for b in row.buttons if buttons or hovered or b.always]
+        # 단추가 숨어 있으면 시간을 오른쪽 끝에 맞춘다. 올려서 단추가 나오면 시간이 비켜 준다.
+        edge = right if buttons or len(shown) == len(row.buttons) and not hovered else width
+        if row.note and edge - text.width(row.note) - x < min(MIN_NOTED, text.width(text.clean(row.text)) + 2):
             row = row._replace(note="")
         if fill:
             self._put(y, 0, " " * width, style & ~curses.A_UNDERLINE)
+        if row.style == "current" and width >= MIN_NOTED:
+            self._put(y, 0, BAR, self._style("accent", fill))
         for i, button in enumerate(row.buttons):
             left = right + BUTTON_WIDTH * i
-            if buttons or hovered or button.always:
+            if button in shown:
                 on = left <= pointer_x < left + BUTTON_WIDTH
                 self.on_button |= on
                 self._put(y, left, " " + button.label, self._style(fill if on else "dim", fill))
                 self._target(y, left, left + BUTTON_WIDTH, button.action)
         self._target(y, 0, width, row.action)  # 보이는 단추가 먼저 눌린다.
         if row.note:
-            right -= text.width(row.note) + 1
-            self._put(y, right, row.note, self._style("dim", fill))
+            left = edge - text.width(row.note) - 1
+            if edge == right or not shown:
+                self._put(y, left, row.note, self._style("dim", fill))
+            right = min(right, left)
         if row.mark and width > 2:
             self._put(y, row.mark_at, row.mark, self._style(row.mark_style, fill))
-        shown = text.cut(text.clean(row.text), right - x - 1)
-        self._put(y, x, shown, style)
+        lead = text.cut(row.lead, right - x - 1)
+        self._put(y, x, lead, self._style(row.mark_style or "dim", fill))
+        x += text.width(lead)
+        said = text.cut(text.clean(row.text), right - x - 1)
+        self._put(y, x, said, self._style("dim", fill) if row.under else style)
         if row.style == "input":
-            self.caret = y, min(x + text.width(shown), width - 1)
+            self.caret = y, min(x + text.width(said), width - 1)
 
     def _target(self, y, x0, x1, action):
         if action:

@@ -98,7 +98,7 @@ class Rows(Case):
         w.wait_for("엑셀")
         w.click("shop-api")
         w.wait_gone("로그인")
-        w.wait_for(r"shop-api +▸ 1개")
+        w.wait_for(r"shop-api +▸ 1")
         w.wait_for("엑셀")
         w.reopen()
         w.wait_for("엑셀")
@@ -129,7 +129,7 @@ class Look(Case):
         for y in (folder, other, 20):
             self.assertEqual({c[2] for c in look[y][:34]}, {"235"})
         self.assertEqual({c[2] for c in look[20][35:]} | {""}, {""})
-        self.assertEqual((look[folder][2][1], look[current][4][1], look[other][31][1]), ("103", "252", "103"))
+        self.assertEqual((look[folder][2][1], look[current][4][1], look[other][31][1]), ("146", "252", "102"))
 
     def test_상태_표시의_색이_다르다(self):
         w = self.open_two()
@@ -318,7 +318,7 @@ class Narrow(Case):
 
     def test_폭에_따라_시간을_먼저_버리고_제목을_줄인다(self):
         w = self.open(22)
-        self.assertEqual(w.list_body()[:2], ["  아주 긴 이름의 …", "    대화 0 로그… 방금"])
+        self.assertEqual(w.list_body()[:2], ["  아주 긴 이름…", "    대화 0 로그… 방금"])
         w = self.open(16)
         self.assertEqual(w.list_body()[:2], ["  아주 긴 …", "    대화 0 로…"])
         self.shrink(w, 30, 10)

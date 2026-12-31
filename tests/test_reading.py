@@ -169,7 +169,7 @@ class Settings(Case):
         w.ccdesk()
         w.wait_for("설정 파일을 읽지 못했어요")
         w.click("shop-api")
-        w.wait_for("shop-api +▸ 1개")
+        w.wait_for("shop-api +▸ 1")
         w.drag((34, 10), (44, 10))
         w.wait_until(lambda: w.panes(role="list")[0]["width"] == "44", "폭이 안 바뀌었어요")
         self.assertEqual(w.settings.read_text(), typo)

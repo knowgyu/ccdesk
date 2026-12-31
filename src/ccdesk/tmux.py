@@ -121,6 +121,11 @@ def clients(pane):
     return [Client(*line.split("\t")) for line in lines.split("\n") if line]
 
 
+def colours_all(clients):
+    """터미널이 모두 원하는 색을 그대로 내는지."""
+    return all("RGB" in c.features.split(",") for c in clients)
+
+
 def colours_256(clients):
     """터미널이 모두 256색을 내는지."""
     return all({"256", "RGB"} & set(c.features.split(",")) or terminfo_256(c.term) for c in clients)
