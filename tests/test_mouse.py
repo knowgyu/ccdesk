@@ -46,6 +46,8 @@ class Mouse(Case):
         return out
 
     def wait_menu(self, w, *labels):
+        if labels[:1] == ("왼쪽에 열기",):
+            labels += "맨 위에 고정", "보관", "삭제"
         w.wait_until(lambda: self.items(w) == list(labels), lambda: "메뉴가 달라요: %s" % self.items(w))
 
 
@@ -193,6 +195,7 @@ class Menu(Mouse):
         self.menu(w, "배포", "왼쪽에 열기", "오른쪽에 열기")
         w.click("왼쪽에 열기")
         self.wait_slots(w, b)
+        w.wait_mark("배포", "○")
         self.menu(w, "로그인", "왼쪽에 열기", "오른쪽에 열기")
         w.click("오른쪽에 열기")
         self.wait_slots(w, b, a)
@@ -325,10 +328,10 @@ class Menu(Mouse):
             self.wait_menu(w, "왼쪽에 열기", "오른쪽에 열기")
             w.key("Escape")
             self.wait_menu(w)
-        w.resize(30, 12)  # 목록은 10칸
+        w.resize(30, 14)  # 목록은 10칸
         w.wait_until(lambda: w.panes(role="list", width=10), "안 좁아졌어요")
         w.click((5, 8), button=2)
-        self.wait_menu(w, "왼쪽에", "열기", "오른쪽에", "열기")
+        self.wait_menu(w, "왼쪽에", "열기", "오른쪽에", "열기", "맨 위에", "고정", "보관", "삭제")
 
     def test_올린_메뉴_항목과_누른_줄이_구분된다(self):
         w = self.desk()

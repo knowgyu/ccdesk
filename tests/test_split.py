@@ -8,10 +8,10 @@ SPLIT, MERGE = "◫ 둘로 보기", "◫ 하나로 보기"
 
 
 class Split(Case):
-    def desk(self, titles=("로그인 고치기", "배포 정리"), **options):
+    def desk(self, titles=("로그인 고치기", "배포 정리"), talked=True, **options):
         """대화가 든 폴더 하나로 ccdesk를 켠다."""
         w = self.world(**options)
-        self.sids = [w.conversation(w.folder("shop-api"), t, age=i + 1) for i, t in enumerate(titles)]
+        self.sids = [w.conversation(w.folder("shop-api"), t, age=i + 1, talked=talked) for i, t in enumerate(titles)]
         w.ccdesk()
         w.wait_for(SPLIT)
         return w
@@ -43,7 +43,7 @@ class Split(Case):
         self.assertEqual(right["active"], "1")
 
     def test_대화를_두_번_눌러도_입력은_그_대화로_간다(self):
-        w = self.desk()
+        w = self.desk(talked=False)
         w.wait_for("배포 정리")
         at = w.find("배포 정리")
         w.click(at)
@@ -58,7 +58,7 @@ class Split(Case):
         w.wait_for("받음: 안녕")
 
     def test_두_번_누른_뒤에_바로_연_메뉴가_닫히지_않는다(self):
-        w = self.desk()
+        w = self.desk(talked=False)
         w.wait_for("배포 정리")
         at = w.find("배포 정리")
         w.click(at)

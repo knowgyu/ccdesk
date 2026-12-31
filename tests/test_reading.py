@@ -203,7 +203,7 @@ class Folders(Case):
         w = self.world(rows=40)
         names = ["내 문서", "a;", "it's \"q\" $HOME `x`", "#{pane_id} #S ##", "%H [x]*?", "-dash", "back\\slash", "끝 공백 "]
         for i, name in enumerate(names):
-            w.conversation(w.folder("p/" + name), "대화 %d번" % i, age=i)
+            w.conversation(w.folder("p/" + name), "대화 %d번" % i, age=i, talked=False)
         w.ccdesk()
         for i, name in enumerate(names):
             w.click("대화 %d번" % i)

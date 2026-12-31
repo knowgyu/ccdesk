@@ -3,6 +3,7 @@
 배치는 따로 기억하지 않고 매번 tmux에서 읽는다.
 """
 import contextlib
+import math
 import time
 from urllib.parse import quote
 
@@ -194,7 +195,7 @@ def park(cwd, sid, command):
     """숨은 세션의 새 칸에서 ccdesk 명령을 돌린다. 보이게 하려면 show를 부른다."""
     # tmux는 $x 같은 글자를 출력할 때 앞에 \를 붙인다. 그래서 폴더는 바꿔 적고 읽는 쪽이 unquote로 푼다.
     pane = _new_hidden_pane(tmux.panes(), "-c", tmux.literal(cwd), command=command, role=CLAUDE, sid=sid,
-                            cwd=quote(cwd), since=int(time.time()))
+                            cwd=quote(cwd), since=math.ceil(time.time()))  # 내리면 켜기 직전에 한 말을 켠 뒤의 것으로 본다
     _fit(pane, Layout().target)
     return pane
 

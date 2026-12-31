@@ -76,7 +76,7 @@ def _records():
                 data = json.load(f)
             # spare는 Claude Code가 미리 띄워 둔 빈 프로세스다.
             if _alive(data) and not data.get("spare"):
-                since = data.get("sessionSince") or data.get("startedAt") or data.get("updatedAt") or 0
+                since = data.get("sessionSince") or data.get("startedAt") or _began(data["pid"]) * 1000
                 name = data.get("name") if data.get("nameSource") == "user" else ""
                 status = data.get("status")
                 r = Live(str(data["sessionId"]), "", status if status in (BUSY, WAITING, IDLE) else UNKNOWN,
@@ -99,10 +99,14 @@ def _alive(data):
     if not now or "procStart" in data:
         return now and str(data["procStart"]) == now
     # 시작 시각을 남기지 않는 옛 버전이다. 기록보다 먼저 시작했으면 번호를 물려받은 다른 프로세스일 수 없다.
+    return _began(data["pid"]) <= max(data.get("updatedAt") or 0, data.get("startedAt") or 0) / 1000
+
+
+def _began(pid):
+    """프로세스가 시작한 때(초)."""
     with open("/proc/uptime", encoding="ascii") as f:
         booted = time.time() - float(f.read().split()[0])
-    began = booted + int(now) / os.sysconf("SC_CLK_TCK")
-    return began <= max(data.get("updatedAt") or 0, data.get("startedAt") or 0) / 1000
+    return booted + int(started(pid) or 0) / os.sysconf("SC_CLK_TCK")
 
 
 def _parents(pid):

@@ -3,12 +3,23 @@ import glob
 import json
 import os
 import re
+import shutil
 from collections import namedtuple
+from datetime import datetime
+
+from . import worktree
 
 CHUNK = 128 * 1024
 LONGEST = 200  # 제목의 글자 수. 첫 질문이 아주 길면 tmux에 넘길 수 없다.
 
-Conversation = namedtuple("Conversation", "sid cwd title time")
+# cwd는 대화를 시작한 폴더, folder는 목록에서 묶을 폴더, tree는 지금 있는 worktree의 이름이다.
+# talked는 마지막으로 말이 오간 때이고, 기록이 없으면 0이다.
+Conversation = namedtuple("Conversation", "sid cwd title time folder tree talked")
+
+
+def unsaved(sid, cwd, title, time):
+    """아직 기록이 없는 대화."""
+    return Conversation(sid, cwd, title, time, *worktree.locate(cwd), 0)
 
 
 def config_dir():
@@ -33,7 +44,18 @@ class Transcripts:
             except OSError:
                 continue
         self._seen = seen
-        return [c for _, c in seen.values() if c]
+        # 폴더를 옮기는 사이에는 같은 대화가 두 곳에 있을 수 있다.
+        newest = {c.sid: c for _, c in sorted(seen.values(), key=lambda found: found[0]) if c}
+        return list(newest.values())
+
+
+def delete(sid):
+    """대화 기록과 거기 딸린 폴더를 지운다. 되돌릴 수 없다."""
+    for path in glob.glob(os.path.join(glob.escape(config_dir()), "projects", "*", glob.escape(sid) + ".jsonl")):
+        extra = path[:-len(".jsonl")]
+        if os.path.isdir(extra) and not os.path.islink(extra):
+            shutil.rmtree(extra)
+        os.remove(path)
 
 
 def _read(path, st):
@@ -63,8 +85,45 @@ def _read(path, st):
         auto = _text(row.get("aiTitle")) or auto
     title = custom or auto or question or command or "제목 없는 대화"
     if cwd and (question or answered):
-        return Conversation(os.path.basename(path)[:-len(".jsonl")], cwd, title[:LONGEST], st.st_mtime)
+        last, talked = _latest(lines)
+        return Conversation(os.path.basename(path)[:-len(".jsonl")], cwd, title[:LONGEST],
+                            # 열어 보기만 해도 파일은 바뀐다. 그래서 말한 때를 먼저 본다.
+                            min(talked or st.st_mtime, st.st_mtime), *_place(cwd, last), talked)
     return None
+
+
+def _latest(lines):
+    """(마지막 폴더, 마지막으로 말이 오간 때)"""
+    cwd, talked = "", 0
+    for line in reversed(lines):
+        if cwd and talked:
+            break
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(row, dict):
+            cwd = cwd or _text(row.get("cwd"))
+            said = _said(row)
+            if not talked and (_answered(row) or said and not said.startswith("[Request interrupted")):
+                talked = _when(row)
+    return cwd, talked
+
+
+def _place(first, last):
+    """(묶을 폴더, worktree 이름). 도중에 worktree로 옮긴 대화는 시작한 폴더에 둔다."""
+    folder, tree = worktree.locate(first)
+    now, now_tree = worktree.locate(last or first)
+    if now_tree and (folder + "/").startswith(now + "/"):
+        tree = now_tree
+    return folder, tree
+
+
+def _when(row):
+    try:
+        return datetime.fromisoformat(_text(row.get("timestamp")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
 
 
 def _text(value):

@@ -4,8 +4,10 @@ app.layout과 app.live는 부르기 직전에 읽은 것이다.
 """
 import os
 import uuid
+from functools import partial
 
-from . import desk, launch, live, store, text, tmux
+from . import desk, launch, live, store, text, tmux, transcripts
+from .rows import Button
 
 RISKY = {live.BUSY: "작업 중이에요.", live.WAITING: "확인을 기다리고 있어요.", live.UNKNOWN: "작업 중일 수 있어요."}
 LEFT, RIGHT = 0, 1
@@ -33,7 +35,9 @@ def open_conversation(app, conversation, side=None):
         _aim(layout, side)
         desk.show(ended.id, move=side is not None)  # 안 보는 사이에 오류로 끝났으면 이유부터 보여준다.
         return
-    _start(layout, conversation.cwd, conversation.sid, "--resume", side)
+    # worktree는 일이 끝나면 지워진다. 그러면 원래 폴더에서 연다.
+    cwd = conversation.cwd if os.path.isdir(conversation.cwd) else conversation.folder
+    _start(layout, cwd, conversation.sid, "--resume", side)
 
 
 def go_to_window(app, pane):
@@ -43,12 +47,13 @@ def go_to_window(app, pane):
     desk.go(pane)
 
 
-def close_conversation(app, sid):
+def close_conversation(app, sid, sure=False):
+    """작업 중이면 한 번 더 누르게 한다. sure면 바로 끈다."""
     layout = app.layout
     running = app.live.get(sid)
     if not running:
         return
-    if running.status in RISKY and app.asked != sid:
+    if running.status in RISKY and app.asked != sid and not sure:
         app.asked = sid
         app.notice = RISKY[running.status] + " 그래도 끄려면 ×를 한 번 더 누르세요."
         return
@@ -58,6 +63,65 @@ def close_conversation(app, sid):
         elif layout.shows(running.pane):
             desk.give_back(running.pane, "대화를 껐어요.")  # 사용자의 셸은 남긴다.
         live.stop(running.pid)  # 뒤로 보낸 대화는 칸을 닫아도 남는다.
+
+
+def close_unused(app, sid):
+    """말을 걸지 않고 떠난 대화를 끈다. 뒤에 있는 칸이라 화면은 그대로다."""
+    running = app.live[sid]
+    with live.ending(running.pid):
+        desk.close(running.pane, "")
+
+
+def pin(app, sid):
+    store.put("pinned", [sid, *_without("pinned", sid)])
+
+
+def unpin(app, sid):
+    store.put("pinned", _without("pinned", sid))
+
+
+def archived(app):
+    """보관한 대화들. 최근에 보관한 것부터다."""
+    found = {c.sid: c for c in app.conversations}
+    return [found[sid] for sid in store.get("archived") if sid in found and sid not in app.working]
+
+
+def archive(app, sid):
+    close_conversation(app, sid)
+    if app.asked != sid or sid not in live.read(desk.Layout().panes):
+        unpin(app, sid)
+        store.put("archived", [sid, *_without("archived", sid)])
+
+
+def unarchive(app, sid):
+    store.put("archived", _without("archived", sid))
+
+
+def delete_button(app, sid):
+    return Button("정말 삭제" if app.asked == ("delete", sid) else "삭제", partial(delete, sid=sid))
+
+
+def delete(app, sid):
+    """기록을 지운다. 되돌릴 수 없어서 한 번 더 고르게 한다."""
+    if app.asked != ("delete", sid):
+        app.asked = "delete", sid
+        app.notice = "지우면 되돌릴 수 없어요. 지우려면 다시 우클릭해서 정말 삭제를 고르세요."
+        return
+    close_conversation(app, sid, sure=True)
+    for p in app.layout.panes.values():
+        if p.role == desk.ENDED and p.sid == sid:
+            desk.close(p.id, "대화를 지웠어요.")
+    try:
+        transcripts.delete(sid)
+    except OSError as e:
+        raise tmux.Problem("지우지 못했어요: " + (e.strerror or ""))
+    unpin(app, sid)
+    unarchive(app, sid)
+    app.notice = "대화를 지웠어요."
+
+
+def _without(name, sid):
+    return [s for s in store.get(name) if s != sid]
 
 
 def new_session(app, cwd):

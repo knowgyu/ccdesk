@@ -9,6 +9,8 @@ DEFAULTS = {
     "folded_folders": [],  # 접은 폴더의 경로
     "folded": False,  # 목록을 가느다란 줄로 접었는지
     "ratio": 0.5,
+    "pinned": [],  # 맨 위에 고정한 대화의 번호. 앞에 있는 것이 위에 나온다
+    "archived": [],  # 보관한 대화의 번호
     "command": "claude",
 }
 

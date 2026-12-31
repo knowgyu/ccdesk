@@ -7,6 +7,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -135,7 +136,10 @@ class Desk(harness.World):
             if process.wait(60):
                 raise SystemExit("예전 대화를 만들지 못했어요")
             when = time.time() - age
-            os.utime(self.transcript(sid), (when, when))
+            path = self.transcript(sid)
+            stamp = time.strftime('"timestamp":"%Y-%m-%dT%H:%M:%S.000Z"', time.gmtime(when))
+            path.write_text(re.sub(r'"timestamp":"[^"]+"', stamp, path.read_text("utf-8")), "utf-8")
+            os.utime(path, (when, when))
         for name in ("convert.py", "merge.py"):
             script = self.home / "data-tools" / name
             script.write_text("#!/bin/sh\necho '매출.csv 재고.csv 반품.csv'\n")

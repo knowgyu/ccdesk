@@ -134,10 +134,11 @@ class Status(Case):
 
 
 class Folded(Case):
-    def test_접은_폴더와_접은_목록에_가장_급한_표시가_나온다(self):
+    def test_접은_목록에_가장_급한_표시가_나온다(self):
         w = self.world()
         cwd = w.folder("shop-api")
         titles = ["로그인 고치기", "배포 정리", "테스트 추가", "보는 대화"]
+        w.conversation(cwd, "꺼진 대화", age=90)
         sids = [w.conversation(cwd, t, age=i) for i, t in enumerate(titles)]
         w.conversation(w.folder("data-tools"), "엑셀", age=60)
         w.ccdesk()
@@ -145,20 +146,10 @@ class Folded(Case):
             w.start(title)
             w.wait_mark(title, "○")
         w.click((4, w.list_lines().index(w.row("shop-api"))))
-        w.wait_for("  shop-api +▸ 4개")  # 쉬는 중은 알릴 것이 없다.
+        w.wait_for("  shop-api +▸ 1개")  # 켜둔 대화는 작업 중에 따로 나온다.
 
-        def wait_first(mark):
-            w.wait_until(lambda: re.fullmatch(mark + " shop-api .*", w.row("shop-api").rstrip()),
-                         "폴더 앞 표시가 %s가 아니에요" % mark)
-        w.set_status(sids[0], "busy")
-        wait_first(SPINNER)
-        w.set_status(sids[1], "busy")
-        time.sleep(1.5)  # 목록이 작업 중인 것을 본 뒤에 끝나야 끝남이다.
-        w.set_status(sids[1], "idle")
-        wait_first("●")
         w.set_status(sids[2], "waiting")
-        wait_first("!")
-        self.assertRegex(w.row("data-tools"), "^  data-tools")
+        w.wait_mark("테스트 추가", "!")
 
         w.click("◂")
         w.wait_until(lambda: [l.strip() for l in w.list_lines() if l.strip()] == ["▸", "!"], "! 표시가 없어요")
@@ -209,7 +200,7 @@ class Clear(Case):
         w.type("/clear")
         w.key("Enter")
         w.wait_for("받음: /clear")
-        w.wait_mark("새 세션", "○")
+        w.wait_until(lambda: "×" in w.row("새 세션"), "새 대화가 안 나와요")
         w.wait_mark("로그인 고치기", "")
         self.assertEqual("".join(w.list_lines()).count("새 세션"), 2)  # 단추와 대화
         w.wait_until(lambda: "새 세션" in w.screen().splitlines()[0], "제목 줄이 안 따라갔어요")

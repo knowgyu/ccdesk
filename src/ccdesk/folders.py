@@ -23,7 +23,7 @@ class FolderPage:
                     note="" if self.typed else "경로 직접 적기")]
 
     def rows(self, app):
-        recent = dict.fromkeys(c.cwd for c in sorted(app.conversations, key=lambda c: -c.time))
+        recent = dict.fromkeys(c.folder for c in sorted(app.conversations, key=lambda c: -c.time))
         return [self._folder(app, cwd) for cwd in recent if os.path.isdir(cwd)]
 
     def menu(self, app):

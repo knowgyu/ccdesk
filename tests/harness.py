@@ -152,14 +152,15 @@ class World:
         path.mkdir(parents=True, exist_ok=True)
         return str(path)
 
-    def conversation(self, folder, question="질문", age=0, rows=(), sid=None):
-        """예전 대화를 하나 만든다. age는 몇 초 전에 썼는지. 세션 번호를 돌려준다."""
+    def conversation(self, folder, question="질문", age=0, rows=(), sid=None, talked=True):
+        """예전 대화를 하나 만든다. age는 몇 초 전에 썼는지. talked면 켜자마자 말을 건 것으로 친다. 세션 번호를 돌려준다."""
         sid = sid or str(uuid.uuid4())
         path = self.transcript(sid, folder)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         first = [{"type": "user", "message": {"role": "user", "content": question}}] if question else []
-        self.append(sid, *[{"cwd": str(folder), "sessionId": sid, **r} for r in [*first, *rows]], age=age)
+        when = "2099-01-01T00:00:00.000Z" if talked else time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - age))
+        self.append(sid, *[{"cwd": str(folder), "sessionId": sid, "timestamp": when, **r} for r in [*first, *rows]], age=age)
         return sid
 
     def transcript(self, sid, folder=None):
@@ -337,7 +338,7 @@ class World:
 
     def list_items(self):
         """목록의 폴더와 대화 이름만. 위쪽 단추 줄, 상태 표시, 줄 끝의 단추와 시간은 뺀다."""
-        lines = [re.sub(r"^  [!●○·⠀-⣿] | ([+×]|방금|\d+(분|시간|일|주|달|년)) *$", "", l).strip()
+        lines = [re.sub(r"^  [!●○·⠀-⣿] |( +(방금|\d+(분|시간|일|주|달|년)))?( +[+×])? *$", "", l).strip()
                  for l in self.list_lines()]
         return [l for l in lines if l and not l.startswith(("+ 새 세션", "◫"))]
 

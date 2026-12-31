@@ -2,6 +2,7 @@
 
 The latest prompt picks the behaviour:
   SLOW     streams an answer until `finish` is set (busy, and something to interrupt)
+  WORKTREE asks to move into a new git worktree called "pay-fix"
   RUNTOOL  asks to run a Bash command, which makes Claude Code ask for permission
   other    a short plain answer
 
@@ -59,7 +60,9 @@ class Handler(BaseHTTPRequestHandler):
         prompt = latest_prompt(body["messages"])
         try:
             if "Bash" in tools and "RUNTOOL" in prompt:
-                self.stream(body, tool={"command": TOOL_COMMAND, "description": "probe"})
+                self.stream(body, tool=("Bash", {"command": TOOL_COMMAND, "description": "probe"}))
+            elif tools and "WORKTREE" in prompt:  # 목록에는 없지만 부르면 되는 도구다.
+                self.stream(body, tool=("EnterWorktree", {"name": "pay-fix"}))
             elif tools and "SLOW" in prompt:
                 self.stream(body, words=SLOW_SECONDS * 5, pause=0.2)
             else:
@@ -84,8 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             "model": body.get("model"), "content": [], "stop_reason": None,
             "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}})
         if tool:
-            block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex, "name": "Bash", "input": {}}
-            deltas = [{"type": "input_json_delta", "partial_json": json.dumps(tool)}]
+            block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex, "name": tool[0], "input": {}}
+            deltas = [{"type": "input_json_delta", "partial_json": json.dumps(tool[1])}]
         else:
             block = {"type": "text", "text": ""}
             deltas = [{"type": "text_delta", "text": t} for t in ["slow "] * words + ["fake answer"]]

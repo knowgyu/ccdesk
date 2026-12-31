@@ -4,13 +4,14 @@ import os
 import time
 from urllib.parse import unquote
 
-from . import desk, live, model, store, tmux, width
+from . import actions, desk, live, model, store, tmux, width
 from .pointer import Pointer
 from .rows import folder_name
 from .screen import MOVE, PRESS, RELEASE, RIGHT_PRESS, WHEEL_DOWN, WHEEL_UP, Menu, Mouse, Screen, row_name
-from .transcripts import Conversation, Transcripts
+from .transcripts import Transcripts, unsaved
 
 REFRESH = 1.0
+UNUSED = 3  # 말을 걸지 않고 떠난 대화를 끌 때까지 기다리는 시간. 막 보낸 말이 기록되기 전일 수 있다.
 DOUBLE = 0.3  # tmux는 이 안에 또 누르면 두 번 누른 것으로 보고, 이만큼 더 지난 뒤에 처리한다
 LOOK_OUTSIDE = 0.2  # 메뉴가 열렸거나 마우스가 막 멈췄을 때 목록 밖을 살피는 간격
 WHEEL = 3  # 휠 한 칸에 넘길 줄 수
@@ -34,7 +35,10 @@ class App:
         self.conversations, self.live, self.layout = [], {}, None
         self.titles = {}  # 칸 번호 -> 지금 달아 둔 (제목, 폴더 이름)
         self.quiet = {}  # 대화가 끝난 가져온 칸 -> 그것을 처음 본 때
-        self.asked = ""  # 한 번 더 누르면 끌 대화
+        self.asked = ""  # 한 번 더 누르면 끌 대화. 지울 것이면 ("delete", 대화)
+        self.saved = set()  # 기록이 있는 대화
+        self.working = set()  # 켠 뒤로 말을 건 대화
+        self.unused = {}  # 말을 걸지 않고 떠난 대화 -> 떠난 것을 처음 본 때
         self.watch = live.Watch()
         self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
         self.guard = None  # 입력을 지킬 대화 칸과 언제까지 지킬지
@@ -57,13 +61,34 @@ class App:
         self.match_colours()
         self.look()
         found = self.transcripts.load()
-        known = {c.sid for c in found}
+        self.saved = known = {c.sid for c in found}
         # 말을 걸기 전이거나 /clear 직후인 대화는 기록이 없어도 보여준다.
-        new = [Conversation(r.sid, r.cwd, r.name or "새 세션", r.time) for r in self.live.values()]
-        new += [Conversation(p.sid, unquote(p.cwd), "새 세션", p.since)
+        new = [unsaved(r.sid, r.cwd, r.name or "새 세션", r.time) for r in self.live.values()]
+        new += [unsaved(p.sid, unquote(p.cwd), "새 세션", p.since)
                 for p in self.layout.panes.values() if p.role == desk.ENDED]
         self.conversations = found + [c for c in new if c.sid not in known]
+        self.find_working()
+        self.close_unused()
         self.set_titles()
+
+    def find_working(self):
+        talked = {c.sid: c.talked for c in self.conversations}
+        self.working = {sid for sid, r in self.live.items()
+                        if sid in self.working or r.status in model.URGENT or talked.get(sid, 0) > r.time}
+
+    def close_unused(self):
+        """구경만 하고 다른 대화로 넘어간 것은 끈다. 상태를 모르거나 사용자가 다른 창에서 켠 것은 두고 본다."""
+        now = time.monotonic()
+        self.unused = {sid: self.unused.get(sid, now) for sid, r in self.live.items()
+                       if sid not in self.working and r.status == live.IDLE
+                       and self.layout.owns(r.pane) and not self.layout.shows(r.pane)}
+        left = [sid for sid, since in self.unused.items() if now - since > UNUSED]
+        for sid in left:
+            actions.close_unused(self, sid)
+            del self.unused[sid], self.live[sid]
+            self.conversations = [c for c in self.conversations if c.sid != sid or sid in self.saved]
+        if left:
+            self.layout = desk.Layout()
 
     def look(self):
         self.layout = desk.Layout()
@@ -92,7 +117,7 @@ class App:
 
     def set_titles(self):
         """칸 위의 제목 줄을 목록에 나오는 제목과 맞춘다. 바뀐 것만 다시 단다."""
-        shown = {c.sid: (c.title, folder_name(c.cwd)) for c in self.conversations}
+        shown = {c.sid: (c.title, folder_name(c.folder)) for c in self.conversations}
         sids = {l.pane: l.sid for l in self.live.values()}
         before, self.titles = self.titles, {}
         for p in self.layout.panes.values():

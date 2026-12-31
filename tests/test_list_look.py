@@ -1,3 +1,4 @@
+import time
 import re
 
 from harness import Case, cells
@@ -153,7 +154,7 @@ class Look(Case):
                 self.assertNotIn(bg, ("235", "237", "basic0"))
         self.assertEqual(look[other][4][1:3], ("", ""))
         w.inner("select-pane", "-t", w.panes(role="list")[0]["id"])
-        w.key("Down")
+        w.key("Down", "Down")  # 폴더 줄을 지나서
         w.wait_until(lambda: w.styles()[other][4][1] == "basic6" and 7 in w.styles()[other][4][3], "고른 줄이 구분되지 않아요")
 
 
@@ -161,7 +162,7 @@ class Browse(Case):
     def many(self, **options):
         """폴더 여섯에 대화가 넷씩. 30줄 화면을 넘는다."""
         w = self.world(**options)
-        self.sids = [w.conversation(w.folder("폴더%d" % (i // 4)), "대화%02d" % i, age=i * HOUR) for i in range(24)]
+        self.sids = [w.conversation(w.folder("폴더%d" % (i // 4)), "대화%02d" % i, age=i * HOUR, talked=False) for i in range(24)]
         w.ccdesk()
         w.wait_for("대화00")
         return w
@@ -236,11 +237,11 @@ class Input(Case):
     def opened(self):
         w = self.world()
         for i in range(7):
-            w.conversation(w.folder("shop-api"), "대화 %d" % i, age=i * HOUR)
+            w.conversation(w.folder("shop-api"), "대화 %d" % i, age=i * HOUR, talked=False)
         w.conversation(w.folder("data-tools"), "엑셀", age=DAY)
         w.ccdesk()
         w.start("대화 0")
-        w.wait_mark("대화 0", "○")
+        time.sleep(1.2)  # 바로 또 누르면 두 번 누른 것이 된다.
         return w
 
     def types(self, w, text):

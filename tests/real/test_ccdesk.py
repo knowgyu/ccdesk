@@ -1,6 +1,8 @@
 """진짜 Claude Code를 ccdesk로 켜고 조작한다. 모델만 가짜라서 로그인과 사용량이 필요 없다."""
 import os
 import re
+import shutil
+import subprocess
 import time
 import unittest
 
@@ -88,7 +90,7 @@ class Ccdesk(Case):
         w = self.ready()
         w.ccdesk()
         w.new_session(w.shop)
-        w.wait_mark("새 세션", "○")
+        w.wait_mark("새 세션", "")  # 말을 걸기 전에는 표시가 없다.
         w.ask("로그인 고치기")
         w.wait_mark("로그인 고치기", "○")
 
@@ -107,7 +109,7 @@ class Ccdesk(Case):
         w.say("SLOW two")
         w.wait_mark("로그인 고치기", SPINNER)
         w.new_session(w.shop)
-        w.wait_mark("새 세션", "○")
+        w.wait_mark("새 세션", "")
         w.wait_mark("로그인 고치기", SPINNER)
         w.rig.model.finish.set()
         w.wait_mark("로그인 고치기", "●")
@@ -164,14 +166,44 @@ class Ccdesk(Case):
         w.wait_until(lambda: sum("배포 정리" in l for l in w.list_lines()) == 2, "새 대화가 안 나와요")
         w.wait_until(lambda: "첫 질문" not in w.main(), "화면이 안 비워졌어요")
         w.ask("둘째 질문")
+        w.wait_for("작업 중")
         asked = len(w.rig.model.requests)
         # 이름은 새 대화로도 따라간다. 꺼진 쪽이 옛 대화다.
-        old = next(y for y, l in enumerate(w.list_lines()) if "배포 정리" in l and "○" not in l)
+        old = next(y for y, l in enumerate(w.list_lines()) if "배포 정리" in l and "○" not in l)  # 켜진 쪽은 작업 중에 있다.
         w.click((6, old))
         w.wait_main("첫 질문")
         self.assertNotIn("둘째 질문", w.main())
         self.assertEqual(len(w.panes(role="claude")), 2)
         self.assertEqual(len(w.rig.model.requests), asked)  # 이어 열기만 해서는 모델을 부르지 않는다.
+
+    def test_worktree에서_시작한_대화도_원래_폴더에_나오고_지워진_뒤에도_열린다(self):
+        w = self.ready()
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "a"]):
+            subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@a", *args], cwd=w.shop, check=True)
+        w.ccdesk()
+        w.new_session(w.shop)
+        w.ask("첫 질문")
+        w.ask("WORKTREE")
+        w.wait_until(lambda: "⎇ pay-fix" in w.row("첫 질문"), "worktree 이름이 없어요")
+        w.say("/clear")
+        w.wait_until(lambda: "첫 질문" not in w.main(), "화면이 안 비워졌어요")
+        w.ask("둘째 질문")
+        w.wait_until(lambda: "⎇ pay-fix" in w.row("둘째 질문"), "worktree 이름이 없어요")
+        self.assertEqual(w.list_items().count("pay-fix"), 0)
+        w.wait_mark("둘째 질문", "○")
+        w.click("첫 질문")  # worktree가 살아 있을 때
+        w.wait_main("첫 질문")
+        w.press_close("첫 질문")
+        w.wait_for("대화를 껐어요")
+        w.press_close("둘째 질문")
+        w.wait_until(lambda: "×" not in w.row("둘째 질문"), "안 꺼졌어요")
+        tree = w.shop + "/.claude/worktrees/pay-fix"
+        shutil.rmtree(tree)
+        for title in ("둘째 질문", "첫 질문"):
+            w.click(title)
+            w.wait_main(title)
+            w.wait_main(PROMPT)
+        self.assertEqual([i for i in w.list_items() if i in ("shop-api", "pay-fix")], ["shop-api"])
 
     def test_exit로_끝내고_다시_열고_단추로_끈다(self):
         w = self.ready()
@@ -183,7 +215,7 @@ class Ccdesk(Case):
         w.wait_mark("로그인 고치기", "")
         w.click("로그인 고치기")
         w.wait_main("로그인 고치기")
-        w.wait_mark("로그인 고치기", "○")
+        w.wait_mark("로그인 고치기", "")  # 이어 열기만 해서는 작업 중이 아니다.
         w.press_close("로그인 고치기")
         w.wait_for("대화를 껐어요")
         w.wait_mark("로그인 고치기", "")
@@ -203,7 +235,7 @@ class Ccdesk(Case):
         self.assertEqual(list(w.config.glob("sessions/*.json")), [])
         w.click("로그인 고치기")
         w.wait_main("SLOW")
-        w.wait_mark("로그인 고치기", "○")
+        w.wait_mark("로그인 고치기", "")
 
     def test_Ctrl_Z를_눌러도_멈추지_않는다(self):
         w = self.ready()
@@ -243,7 +275,7 @@ class Ccdesk(Case):
         w.wait_mark("옮긴 대화", "")
         w.click("옮긴 대화")
         w.wait_main("둘째 질문")
-        w.wait_mark("옮긴 대화", "○")
+        w.wait_mark("옮긴 대화", "")
 
     def test_처음_쓰는_폴더의_확인_질문에_답하고_쓴다(self):
         w = self.ready()
