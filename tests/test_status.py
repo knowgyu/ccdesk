@@ -1,12 +1,16 @@
 """켜둔 대화의 상태와 끄기."""
+import io
 import json
 import os
 import re
 import signal
 import subprocess
+import sys
+import tempfile
 import time
+from unittest import mock
 
-from harness import SPINNER, Case, gone
+from harness import HERE, SPINNER, Case, gone
 
 
 class Status(Case):
@@ -173,7 +177,35 @@ class Elsewhere(Case):
         w.wait_for("이 tmux 밖에 이미 켜져 있어요")
         self.assertEqual(len(w.launches()), 1)
         self.assertEqual(len(w.panes(role="claude")), 0)
+        # 여기서 열어 볼 수 없으니 창 이름에는 세지 않는다.
+        w.set_status(sid, "busy")
+        w.wait_mark("로그인 고치기", SPINNER)
+        w.set_status(sid, "idle")
+        w.wait_mark("로그인 고치기", "●")
+        time.sleep(1.2)
+        self.assertEqual(w.panes(role="list")[0]["window_name"], "ccdesk")
 
+    def test_시각의_형식이_달라도_켜진_대화를_놓치지_않는다(self):
+        w = self.world()
+        sid = w.conversation(w.folder("shop-api"), "로그인 고치기")
+        w.ccdesk()
+        w.start("로그인 고치기")
+        w.set_status(sid, "waiting", statusUpdatedAt="2027-01-01T00:00:00Z")
+        w.wait_mark("로그인 고치기", "!")
+
+    def test_컴퓨터_번호가_비어_있으면_다른_컴퓨터로_보지_않는다(self):
+        sys.path.insert(0, str(HERE.parent / "src"))
+        self.addCleanup(sys.path.pop, 0)
+        from ccdesk import live
+        with tempfile.TemporaryDirectory() as place:
+            os.mkdir(place + "/sessions")
+            with open(place + "/sessions/1.json", "w") as f:
+                json.dump({"sessionId": "a", "pidDomain": "linux:123:pid:[1]"}, f)
+            real = open
+            for machine, answer in (("", False), ("123\n", False), ("456\n", True)):
+                fake = lambda path, *a, **k: io.StringIO(machine) if path == "/etc/machine-id" else real(path, *a, **k)
+                with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=place), mock.patch("builtins.open", fake):
+                    self.assertEqual(live.elsewhere("a"), answer, repr(machine))
 
     def test_다른_컴퓨터에서_켠_기록이_있으면_한_번_더_눌러야_열린다(self):
         w = self.world()

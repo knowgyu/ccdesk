@@ -1,6 +1,7 @@
 """설정과 화면 상태를 저장하는 한 곳. 목록 프로세스와 `ccdesk set`이 쓴다."""
 import json
 import os
+import sys
 import traceback
 
 # 새 설정은 여기에 기본값을 더한다. 저장된 값의 종류가 기본값과 다르면 기본값을 쓴다.
@@ -27,11 +28,12 @@ def log_path():
 
 
 def log_error():
-    """마지막 오류 하나만 남긴다. 대화 내용은 적지 않는다."""
+    """마지막 오류 하나의 종류와 위치만 남긴다. 오류 문구에는 대화 내용이 섞일 수 있어서 적지 않는다."""
+    kind, _, where = sys.exc_info()
     try:
         os.makedirs(os.path.dirname(log_path()), exist_ok=True)
         with open(log_path(), "w", encoding="utf-8") as f:
-            traceback.print_exc(file=f)
+            f.write("".join(traceback.format_tb(where)) + kind.__name__ + "\n")
     except OSError:
         pass
 

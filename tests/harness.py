@@ -232,7 +232,7 @@ class World:
 
     def unhurried(self):
         """앞서 누른 것과 이어서 두 번 누른 것으로 치지 않을 만큼 기다린다."""
-        time.sleep(max(0, self.clicked[1] + 0.7 - time.monotonic()))
+        time.sleep(max(0, self.clicked[1] + 1.1 - time.monotonic()))
 
     def press_close(self, title):
         """그 줄의 ×를 누른다."""

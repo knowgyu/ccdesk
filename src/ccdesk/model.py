@@ -253,7 +253,8 @@ def elapsed(app, c, status):
 
 def window_name(app):
     """ccdesk 창의 이름. 다른 창에 있어도 보이게 답을 기다리는 대화와 안 본 사이에 끝난 대화의 수를 붙인다."""
-    statuses = [r.status for r in app.live.values()]
+    # 이 tmux 밖의 것은 여기서 열어 볼 수 없어서, 세면 수가 줄지 않는다.
+    statuses = [r.status for r in app.live.values() if r.pane]
     counts = [(MARKS[s], statuses.count(s)) for s in (live.WAITING, live.FINISHED)]
     return " ".join(["ccdesk", *(mark + str(n) for mark, n in counts if n)])
 

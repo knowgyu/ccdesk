@@ -53,9 +53,12 @@ def elsewhere(sid):
     """홈 폴더를 같이 쓰는 다른 컴퓨터에서 켠 기록이 있는지. 거기서 아직 돌고 있는지는 여기서 알 수 없다."""
     try:
         with open("/etc/machine-id", encoding="ascii") as f:
-            here = "linux:%s:" % f.read().strip()
+            machine = f.read().strip()
     except (OSError, ValueError):
         return False
+    if not machine:
+        return False  # 컨테이너에서는 비어 있기도 하다.
+    here = "linux:%s:" % machine
     for path in glob.glob(os.path.join(glob.escape(config_dir()), "sessions", "*.json")):
         try:
             with open(path, encoding="utf-8") as f:
@@ -97,10 +100,10 @@ def _records():
             if _alive(data) and not data.get("spare"):
                 since = data.get("sessionSince") or data.get("startedAt") or _began(data["pid"]) * 1000
                 name = data.get("name") if data.get("nameSource") == "user" else ""
-                status = data.get("status")
+                status, changed = data.get("status"), data.get("statusUpdatedAt")
                 r = Live(str(data["sessionId"]), "", status if status in (BUSY, WAITING, IDLE) else UNKNOWN,
                          int(data["pid"]), str(data["cwd"]), str(name or "")[:LONGEST], since / 1000,
-                         (data.get("statusUpdatedAt") or 0) / 1000)
+                         changed / 1000 if isinstance(changed, (int, float)) else 0)
                 if data.get("kind") == "bg":
                     job = str(data.get("jobId") or r.sid)
                     # 옮기기 전의 제목이 이름으로 온다. 없으면 작업 번호가 온다.

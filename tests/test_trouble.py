@@ -154,16 +154,33 @@ class Program(Case):
         w.ccdesk()
         self.assertEqual(w.panes(role="list")[0]["pid"], after["pid"], "바뀐 것이 없는데 다시 켰어요")
 
+    def test_느린_서버에서_빠르게_두_번_눌러도_작업_중인_대화가_안_꺼진다(self):
+        w = self.world()
+        self.copy(w, "                chosen = next(", "                time.sleep(0.9)\n                chosen = next(", "app.py")
+        sid = w.conversation(w.folder("shop-api"), "로그인")
+        w.ccdesk()
+        pid = w.start("로그인")["pid"]
+        w.set_status(sid, "busy")
+        w.wait_mark("로그인", SPINNER)
+        at = w.find("×")[0], w.list_lines().index(w.row("로그인"))
+        w.click(at)
+        w.click(at)
+        w.wait_for("한 번 더")
+        time.sleep(2.5)
+        self.assertFalse(gone(pid))
+
     def test_예상_못_한_오류가_나도_목록이_꺼지지_않고_기록이_남는다(self):
         w = self.world()
-        self.copy(w, "def toggle_summary(app):", "def toggle_summary(app):\n    raise KeyError('일부러')")
+        self.copy(w, "def toggle_summary(app):", "def toggle_summary(app):\n    raise KeyError('대화 ' + '내용')")
         w.conversation(w.folder("shop-api"), "로그인")
         w.ccdesk()
         w.start("로그인")
         w.click("── 요약")
         w.wait_for("문제가 생겨서")
         log = w.settings.parent / "error.log"
-        self.assertIn("일부러", log.read_text("utf-8"))
+        self.assertIn("KeyError", log.read_text("utf-8"))
+        self.assertIn("toggle_summary", log.read_text("utf-8"))
+        self.assertNotIn("대화 내용", log.read_text("utf-8"))
         log.unlink()
         w.click("둘로 보기")
         w.wait_for("하나로 보기")

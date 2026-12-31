@@ -46,6 +46,7 @@ class App:
         self.unused = {}  # 말을 걸지 않고 떠난 대화 -> 떠난 것을 처음 본 때
         self.watch = live.Watch()
         self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
+        self.handled = 0  # 마지막으로 누른 것을 다 처리한 때
         self.quick = False  # 습관처럼 빠르게 두 번 누른 것인지
         self.guard = None  # 입력을 지킬 대화 칸과 언제까지 지킬지
         self.failures = []  # 예상하지 못한 오류가 난 때
@@ -196,7 +197,8 @@ class App:
                 self.cursor = None
                 # 첫 번째를 처리하는 동안 두 번째가 밀렸을 수 있어 넉넉히 본다.
                 self.double = time.monotonic() - self.pressed < 1
-                self.quick = time.monotonic() - self.pressed < QUICK
+                # 느린 서버에서는 두 번째가 밀렸다가 온다. 되물은 것을 볼 수 있게 된 때부터 잰다.
+                self.quick = time.monotonic() - max(self.pressed, self.handled) < QUICK
                 self.pressed = time.monotonic()
                 self.do(self.screen.action_at(x, y))
         elif event == curses.KEY_RESIZE:
@@ -269,6 +271,7 @@ class App:
         finally:
             if not self.asking:
                 self.asked = ""
+            self.handled = time.monotonic()
 
     def move_cursor(self, step):
         if not self.layout.list or not self.layout.list.active:
