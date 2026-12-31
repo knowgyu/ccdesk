@@ -89,19 +89,51 @@ class Trouble(Case):
         w = self.open(conf="set-environment -g COLUMNS 200\nset-environment -g LINES 50\n")
         w.start("로그인 고치기")
 
-    def test_목록_칸을_다른_창으로_떼어내도_꺼지지_않는다(self):
+    def places(self, w):
+        """ccdesk 창의 칸마다 (역할, 왼쪽, 위, 폭)."""
+        window = next((p["window_id"] for p in w.panes() if p["ccdesk"]), "")
+        return [(p["role"], p["left"], p["top"], p["width"]) for p in w.panes(window_id=window)]
+
+    def test_tmux_단축키로_배치를_흐트러뜨려도_제자리로_돌아온다(self):
+        for two, cols in ((False, 150), (True, 130)):
+            w = self.open("로그인 고치기", "배포 정리", cols=cols)
+            w.start("로그인 고치기")
+            if two:
+                w.click("둘로 보기")
+                w.wait_for("하나로 보기")
+                w.start("배포 정리")
+            time.sleep(1.2)
+            before = self.places(w)
+            for key in ("Space", "Space", "M-2", "M-3", "M-4", "{", "C-o", "!"):
+                w.key("C-b", *(["Left"] if key == "!" else []))  # 목록을 골라서 떼어 낸다.
+                if key == "!":
+                    while not w.panes(role="list", active=1):
+                        w.key("C-b", "Left")
+                        time.sleep(0.2)
+                    w.key("C-b")
+                w.key(key)
+                time.sleep(0.2)
+                w.wait_until(lambda: self.places(w) == before, lambda: "%s 뒤에 안 돌아왔어요: %s" % (key, self.places(w)))
+            self.assertEqual(len(w.panes(role="list")), 1)
+            self.assertFalse(w.settings.exists(), "끌지 않았는데 폭을 저장했어요")
+            w.click("둘로 보기" if not two else "하나로 보기")
+            w.wait_for("하나로 보기" if not two else "둘로 보기")
+
+    def test_지난_글자가_빈_칸에_다시_나오지_않는다(self):
+        w = self.open(rows=20)
+        w.start("로그인 고치기")
+        w.press_close("로그인 고치기")
+        w.wait_for("대화를 껐어요")
+        w.resize(120, 45)
+        time.sleep(1)
+        self.assertNotIn("가짜 Claude", w.screen())
+
+    def test_ccdesk_창이_없어져도_떼어_낸_목록이_꺼지지_않는다(self):
         w = self.open()
-        pid = w.panes(role="list")[0]["pid"]
-        w.click((5, 20))
-        w.key("C-b", "!")
-        w.wait_until(lambda: w.panes(role="list")[0]["width"] == "120", "안 떼어졌어요")
-        w.wait_until(lambda: w.find("◂")[0] > 100, "넓어진 폭으로 다시 안 그렸어요")  # 그 전에 누르면 옛 자리다.
-        for button in ("+ 새 세션", "돌아가기", "둘로 보기", "◂", "▸"):
-            w.click(button)
-        self.alive(w, pid)
-        # 남은 빈 칸까지 닫으면 대화를 열 자리가 없다.
-        for pane in w.panes(role="empty"):
-            w.inner("kill-pane", "-t", pane["id"])
+        me = w.panes(role="list")[0]
+        w.inner("break-pane", "-s", me["id"], ";", "kill-window", "-t", me["window_id"])
+        w.wait_until(lambda: w.find("◂")[0] > 100, "넓어진 폭으로 다시 안 그렸어요")
+        pid = me["pid"]
         for button in ("로그인 고치기", "둘로 보기"):
             w.click(button)
             w.wait_for("ccdesk 창이 없어요")
@@ -153,6 +185,25 @@ class Program(Case):
         w.key("C-b", "0")
         w.ccdesk()
         self.assertEqual(w.panes(role="list")[0]["pid"], after["pid"], "바뀐 것이 없는데 다시 켰어요")
+
+    def test_켜지는_사이에_Ctrl_S를_눌러도_목록이_나온다(self):
+        w = self.world()
+        self.copy(w, "import sys\n", "import sys, time\ntime.sleep(0.6)\n", "../__main__.py")
+        w.conversation(w.folder("shop-api"), "로그인")
+        w.ccdesk()
+        w.inner("send-keys", "-t", w.panes(role="list")[0]["id"], "C-s")
+        w.wait_for("shop-api")
+
+    def test_설정_파일에서_접기를_바꾸면_목록도_따라간다(self):
+        w = self.world()
+        w.conversation(w.folder("shop-api"), "로그인")
+        w.ccdesk()
+        w.wait_for("shop-api")
+        w.save(folded=True)
+        w.wait_for("▸")
+        w.wait_gone("shop-api")
+        w.save()
+        w.wait_for("shop-api")
 
     def test_느린_서버에서_빠르게_두_번_눌러도_작업_중인_대화가_안_꺼진다(self):
         w = self.world()

@@ -102,7 +102,7 @@ def _seen(code):
 def _say(lines, clear, hint=True):
     tty.setraw(0, termios.TCSANOW)
     if clear:
-        start = "\033[2J\033[H"
+        start = "\033[2J\033[3J\033[H"  # 지난 글자도 지워야 칸이 커질 때 다시 나오지 않는다.
     else:
         start = "\033[%d;1H" % _last_line()
     room = max(10, os.get_terminal_size().columns - 4)

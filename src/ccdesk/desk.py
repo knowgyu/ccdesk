@@ -123,6 +123,36 @@ def set_width(layout, width):
     return True
 
 
+def tidy(layout, me, width):
+    """tmux 단축키로 흐트러진 목록을 왼쪽 제자리로 돌린다. 손댔으면 새 배치, 아니면 None. me는 이 목록의 칸 번호다."""
+    mine, others = layout.panes.get(me), [p for p in layout.panes.values() if p.window == layout.window and p.id != me]
+    if not mine or not others or mine.zoomed and mine.desk:
+        return None
+    if not mine.desk:
+        if layout.list:
+            raise SystemExit  # 떼어 낸 사이에 ccdesk를 다시 켜서 새 목록이 생겼다.
+        _to_left(me, others[0], width)
+        if mine.window_active:
+            tmux.run("select-window", "-t", layout.window)
+        return Layout()
+    lefts = [p.left for p in layout.slots]
+    if min(p.left for p in others) < mine.left + mine.width or len(set(lefts)) < len(lefts):
+        tmux.run("select-layout", "-t", layout.window, "even-horizontal")
+        if any(p.left < tmux.panes()[me].left for p in Layout().panes.values() if p.window == layout.window):
+            _to_left(me, others[0], width)
+        return Layout()
+    if mine.width == _usable(mine, width):
+        return None
+    # 단축키는 칸을 똑같이 나누거나 첫 칸을 정해진 폭으로 만든다. 끌어서 바꾼 폭으로 저장하면 안 된다.
+    widths = [p.width for p in [mine, *others]]
+    even = max(widths) - min(widths) < len(widths)  # 나누고 남은 폭은 마지막 칸이 갖는다.
+    return layout if even or str(mine.width) == tmux.run("show-options", "-gwv", "main-pane-width") else None
+
+
+def _to_left(me, other, width):
+    tmux.run("join-pane", "-d", "-h", "-b", "-f", "-l", _usable(other, width), "-s", me, "-t", other.id)
+
+
 def _usable(pane, width):
     # 본문에 BODY칸을 남긴다. 그만큼도 안 되는 창에서는 목록이 3분의 1까지만 쓴다.
     return max(1, min(width, max(pane.window_width - 1 - BODY, pane.window_width // 3)))

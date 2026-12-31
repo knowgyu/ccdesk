@@ -73,6 +73,8 @@ class App:
     def refresh(self):
         self.match_colours()
         self.look()
+        if store.get("folded") != isinstance(self.page, model.Strip):  # 설정 파일을 직접 고쳤다.
+            self.page = model.Strip(self.page) if store.get("folded") else self.page.page
         found = self.transcripts.load()
         self.saved = known = {c.sid for c in found}
         # 말을 걸기 전이거나 /clear 직후인 대화는 기록이 없어도 보여준다.
@@ -122,6 +124,9 @@ class App:
         self.layout = desk.Layout()
         if self.layout.list and not self.layout.slots:
             self.layout = desk.repair(width.wanted())
+        tidied = desk.tidy(self.layout, os.environ["TMUX_PANE"], width.wanted())
+        if tidied:
+            self.layout, self.width.window, self.ratio.before = tidied, None, None  # 끌어서 바꾼 것이 아니다.
         self.layout = self.width.keep(self.layout, self.pointer.held)
         self.ratio.keep(self.layout, self.pointer.held)
         self.live = self.watch.update(live.read(self.layout.panes), self.layout)
