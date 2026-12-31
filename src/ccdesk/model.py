@@ -206,13 +206,11 @@ def open_archive(app):
 
 
 def fold(app):
-    store.put("folded", True)
-    app.page = Strip(app.page)
+    store.put("folded", True)  # 화면은 App.refresh가 이 값에 맞춘다.
 
 
 def unfold(app):
     store.put("folded", False)
-    app.page = app.page.page
 
 
 def most_urgent(app, conversations):

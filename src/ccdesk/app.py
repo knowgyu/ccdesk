@@ -73,7 +73,7 @@ class App:
     def refresh(self):
         self.match_colours()
         self.look()
-        if store.get("folded") != isinstance(self.page, model.Strip):  # 설정 파일을 직접 고쳤다.
+        if store.get("folded") != isinstance(self.page, model.Strip):  # 단추를 눌렀거나 설정 파일을 직접 고쳤다.
             self.page = model.Strip(self.page) if store.get("folded") else self.page.page
         found = self.transcripts.load()
         self.saved = known = {c.sid for c in found}
