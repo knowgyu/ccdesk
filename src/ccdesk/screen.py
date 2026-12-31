@@ -16,6 +16,7 @@ STYLES = {
     "": (-1, (-1, 0)),  # 바탕의 글자색 그대로
     "dim": (102, (-1, curses.A_DIM)),
     "folder": (146, (-1, curses.A_BOLD)),
+    "rule": (102, (-1, curses.A_DIM)),
     "input": (-1, (-1, 0)),
     "accent": (110, (curses.COLOR_CYAN, 0)),
     "busy": (110, (curses.COLOR_CYAN, 0)),
@@ -98,10 +99,13 @@ class Screen:
     def width(self):
         return self.scr.getmaxyx()[1]
 
+    def height(self):
+        return self.scr.getmaxyx()[0]
+
     def scroll(self, lines):
         self.top += lines
 
-    def draw(self, header, rows, notice, cursor=None, pointer=None, buttons=True, menu=None):
+    def draw(self, header, rows, notice, cursor=None, pointer=None, buttons=True, menu=None, footer=()):
         """cursor는 키보드로 고른 줄의 이름, pointer는 마우스가 있는 (x, y). buttons면 단추를 모든 줄에 보인다."""
         self.scr.erase()
         self.lines = {}
@@ -113,14 +117,17 @@ class Screen:
         lines = text.wrap(text.clean(notice), width - 3) if width >= NOTICE_WIDTH else []
         bottom = height - len(lines)
         fixed = [*header, *([None] if header else [])]
-        room = max(0, bottom - len(fixed))
+        footer = footer[:max(0, bottom - len(fixed) - 3)]
+        room = max(0, bottom - len(fixed) - len(footer))
         if self.reveal and cursor in map(row_name, rows):
             names = [row_name(r) for r in rows]
             at = names.index(cursor)
             self.top = min(at, max(self.top, at + names.count(cursor) - room))
         self.reveal = False
         self.top = max(0, min(self.top, len(rows) - room))
-        seen = [*fixed, *rows[self.top:]][:max(0, bottom)]
+        seen = [*fixed, *rows[self.top:]][:max(0, bottom - len(footer))]
+        if footer:
+            seen += [None] * (bottom - len(footer) - len(seen)) + list(footer)
         pointed = menu.name if menu else None
         if pointer and not menu and pointer[0] < width and pointer[1] < len(seen) and seen[pointer[1]]:
             pointed = row_name(seen[pointer[1]])
@@ -165,6 +172,9 @@ class Screen:
         if hovered and fill != "cursor":
             fill = "current hover" if fill else "hover"
         style = self._style(row.style if row.style == "accent" else fill or row.style, fill)
+        if row.style == "rule":
+            self._put(y, 0, "─" * width, self._style("dim", fill))
+            row = row._replace(text=" " + row.text + " ", note=" " + row.note)
         x = 4 if row.under or row.mark and row.mark_at == 2 else 2
         right = width - BUTTON_WIDTH * len(row.buttons)
         if row.text and right - x < MIN_TEXT:

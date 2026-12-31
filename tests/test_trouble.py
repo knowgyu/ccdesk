@@ -90,6 +90,7 @@ class Trouble(Case):
         w.click((5, 20))
         w.key("C-b", "!")
         w.wait_until(lambda: w.panes(role="list")[0]["width"] == "120", "안 떼어졌어요")
+        w.wait_until(lambda: w.find("◂")[0] > 100, "넓어진 폭으로 다시 안 그렸어요")  # 그 전에 누르면 옛 자리다.
         for button in ("+ 새 세션", "돌아가기", "둘로 보기", "◂", "▸"):
             w.click(button)
         self.alive(w, pid)

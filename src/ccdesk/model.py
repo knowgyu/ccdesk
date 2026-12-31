@@ -18,7 +18,7 @@ FEW = 5  # 폴더마다 처음에 보여줄 대화 수
 
 
 class ListPage:
-    """평소의 대화 목록. 다른 화면은 이 값과 네 함수를 똑같이 갖춘 객체를 app.page에 넣는다."""
+    """평소의 대화 목록. 다른 화면은 이 값과 다섯 함수를 똑같이 갖춘 객체를 app.page에 넣는다."""
 
     typing = False  # 글자를 치는 화면이라 입력이 목록에 있어야 하는지
 
@@ -82,6 +82,23 @@ class ListPage:
             spacing = Button("촘촘하게 보기", partial(actions.set_spacing, spacing="compact"))
         return [spacing, Button("크기 기본값으로", actions.reset_sizes)]
 
+    def footer(self, app, room):
+        """아래에 고정되는 요약. room은 목록과 요약이 함께 쓰는 줄 수다."""
+        if not app.summary:
+            return []
+        shown = store.get("summary")
+        rows = [Row("요약", toggle_summary, style="rule", note="▾" if shown else "▸", key="summary")]
+        if not shown:
+            return rows
+        parts = summary_parts(app)
+        while len(parts) > 1 and 1 + sum(map(len, parts)) + len(parts) - 1 > room // 2:
+            parts.pop()
+        if room < 10 or not parts:
+            return []
+        for i, part in enumerate(parts):
+            rows += [*([Row("")] if i else []), *part]
+        return rows
+
     def _folders(self, conversations):
         newest = sorted(conversations, key=lambda c: -c.time)
         _add_new(self.sids, [c.sid for c in newest])
@@ -125,6 +142,9 @@ class Strip:
     def __init__(self, page):
         self.page = page
 
+    def footer(self, app, room):
+        return []
+
     def header(self, app):
         mark, style = most_urgent(app, app.conversations)
         return [Row("", unfold, buttons=(Button("▸", unfold, True),)),
@@ -139,6 +159,42 @@ class Strip:
     def key(self, app, key):
         if key in ("\n", "\r", curses.KEY_ENTER, curses.KEY_RIGHT):
             app.do(unfold)
+
+
+def toggle_summary(app):
+    store.put("summary", not store.get("summary"))
+
+
+def summary_parts(app):
+    """요약의 묶음들. 앞의 것이 중요하고, 내용이 없는 것은 뺀다."""
+    s, room = app.summary, app.screen.width() - 5
+    parts = []
+    if s.asked:
+        lines = text.wrap(text.clean(s.asked)[:200], room)
+        if len(lines) > 2:
+            lines = [lines[0], text.cut(lines[1] + " " + lines[2], room - 1).rstrip("…") + "…"]
+        parts.append([Row("마지막으로 시킨 일", style="dim"), *(Row(line, mark=" ") for line in lines)])
+    if s.tasks:
+        parts.append([Row("할 일", style="dim", note="%d/%d" % (s.done, s.tasks)),
+                      *([Row(s.doing, style="accent", mark=" ")] if s.doing else [])])
+    if s.files:
+        parts.append([Row("바뀐 파일", style="dim", note=str(len(s.files))), Row(names_in(s.files, room), mark=" ")])
+    if s.tokens:
+        parts.append([Row("대화 길이", style="dim", note="%s 토큰" % thousands(s.tokens))])
+    return parts
+
+
+def names_in(paths, room):
+    """폭에 들어가는 만큼의 파일 이름."""
+    names = [text.clean(folder_name(p)) for p in paths]
+    for count in range(len(names), 0, -1):
+        line = "  ".join(names[:count] + (["…"] if count < len(names) else []))
+        if text.width(line) <= room or count == 1:
+            return line
+
+
+def thousands(n):
+    return "%dk" % round(n / 1000) if n >= 1000 else str(n)
 
 
 def choose_folder(app):

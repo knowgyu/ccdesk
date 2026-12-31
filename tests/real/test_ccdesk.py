@@ -1,4 +1,5 @@
 """진짜 Claude Code를 ccdesk로 켜고 조작한다. 모델만 가짜라서 로그인과 사용량이 필요 없다."""
+import json
 import os
 import re
 import shutil
@@ -204,6 +205,28 @@ class Ccdesk(Case):
             w.wait_main(title)
             w.wait_main(PROMPT)
         self.assertEqual([i for i in w.list_items() if i in ("shop-api", "pay-fix")], ["shop-api"])
+
+    def test_진짜_기록으로_요약이_나온다(self):
+        w = self.ready()
+        path = w.config / "settings.json"
+        settings = json.loads(path.read_text())
+        settings["permissions"]["allow"] = ["Write"]
+        settings.setdefault("env", {})["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
+        path.write_text(json.dumps(settings))
+        folder = w.shop
+        w.ccdesk()
+        w.new_session(folder)
+        for name, given in (("Write", {"file_path": folder + "/a.py", "content": "x"}),
+                            ("TaskCreate", {"subject": "시험", "description": "d", "activeForm": "시험 중"}),
+                            ("TaskUpdate", {"taskId": "1", "status": "in_progress"})):
+            count = w.answers()
+            w.type("CALL %s %s" % (name, json.dumps(given, ensure_ascii=False)))
+            time.sleep(0.5)  # 길어서 줄이 나뉘므로 화면에서 찾지 않는다.
+            w.key("Enter")
+            w.wait_until(lambda: w.answers() > count, "답이 없어요: " + name)
+        w.ask("마지막 부탁")
+        want = ["마지막으로 시킨 일", "마지막 부탁", "할 일 0/1", "시험 중", "바뀐 파일 1", "a.py", "대화 길이 15 토큰"]
+        w.wait_until(lambda: w.summary() == want, lambda: "요약이 달라요: %s" % w.summary())
 
     def test_exit로_끝내고_다시_열고_단추로_끈다(self):
         w = self.ready()

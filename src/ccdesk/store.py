@@ -8,6 +8,7 @@ DEFAULTS = {
     "spacing": "wide",  # compact면 폴더 사이를 띄우지 않는다
     "folded_folders": [],  # 접은 폴더의 경로
     "folded": False,  # 목록을 가느다란 줄로 접었는지
+    "summary": True,  # 목록 아래에 보고 있는 대화의 요약을 펴 둘지
     "ratio": 0.5,
     "pinned": [],  # 맨 위에 고정한 대화의 번호. 앞에 있는 것이 위에 나온다
     "archived": [],  # 보관한 대화의 번호

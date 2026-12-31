@@ -9,7 +9,7 @@ from . import actions, desk, live, model, store, tmux, width
 from .pointer import Pointer
 from .rows import folder_name
 from .screen import MOVE, PRESS, RELEASE, RIGHT_PRESS, WHEEL_DOWN, WHEEL_UP, Menu, Mouse, Screen, row_name
-from .transcripts import Transcripts, unsaved
+from .transcripts import Summaries, Transcripts, unsaved
 
 REFRESH = 1.0
 UNUSED = 3  # 말을 걸지 않고 떠난 대화를 끌 때까지 기다리는 시간. 막 보낸 말이 기록되기 전일 수 있다.
@@ -22,7 +22,8 @@ MOUSE_OFF = "마우스가 꺼져 있어요. 켜려면 tmux 안에서 이렇게 �
 class App:
     def __init__(self, scr):
         self.screen = Screen(scr)
-        self.transcripts = Transcripts()
+        self.transcripts, self.summaries = Transcripts(), Summaries()
+        self.summary = None  # 보고 있는 대화의 요약
         self.page = model.ListPage()
         if store.get("folded"):
             self.page = model.Strip(self.page)
@@ -77,6 +78,14 @@ class App:
         self.find_working()
         self.close_unused()
         self.set_titles()
+        self.summarize()
+
+    def summarize(self):
+        """입력이 있는 쪽, 목록에 있으면 마지막으로 쓴 쪽의 대화를 요약한다."""
+        used = self.layout.used
+        sid = used and next((r.sid for r in self.live.values() if r.pane == used.id), used.sid)
+        path = self.transcripts.paths.get(sid)
+        self.summary = self.summaries.get(sid, path) if path else None
 
     def find_working(self):
         talked = {c.sid: c.talked for c in self.conversations}
@@ -152,8 +161,10 @@ class App:
             self.drawn_page, self.cursor, self.screen.top = self.page, None, self.tops.pop(self.page, 0)
         # 입력이 대화 칸에 있을 때는 고른 줄을 보여주지 않는다.
         cursor = self.cursor if me and me.active else None
-        self.screen.draw(self.page.header(self), self.page.rows(self), notice, cursor,
-                         self.pointer.at, not self.pointer.hovers, self.menu)
+        header = self.page.header(self)
+        footer = self.page.footer(self, self.screen.height() - len(header) - 1)
+        self.screen.draw(header, self.page.rows(self), notice, cursor,
+                         self.pointer.at, not self.pointer.hovers, self.menu, footer)
 
     def handle(self, event):
         if isinstance(event, Mouse):

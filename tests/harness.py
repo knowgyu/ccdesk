@@ -344,10 +344,18 @@ class World:
                         "%s 앞 표시가 %r가 아니에요" % (title, mark))
 
     def list_items(self):
-        """목록의 폴더와 대화 이름만. 위쪽 단추 줄, 상태 표시, 줄 끝의 단추와 시간은 뺀다."""
+        """목록의 폴더와 대화 이름만. 위쪽 단추 줄, 상태 표시, 줄 끝의 단추와 시간, 아래 요약은 뺀다."""
+        lines = self.list_lines()
+        lines = lines[:next((i for i, l in enumerate(lines) if l.startswith("── 요약")), None)]
         lines = [re.sub(r"^  [!●○·⠀-⣿] |( +▸)?( +(방금|\d+(분|시간|일|주|달|년)?))?( +[+×])? *$", "", l).strip()
-                 for l in self.list_lines()]
+                 for l in lines]
         return [l for l in lines if l and " · " not in l and not l.startswith(("+ 새 세션", "◫"))]
+
+    def summary(self):
+        """목록 아래 요약의 줄들. 없으면 빈 목록이다."""
+        lines = [" ".join(l.split()) for l in self.list_lines()]
+        at = next((i for i, l in enumerate(lines) if l.startswith("── 요약")), len(lines))
+        return [l for l in lines[at + 1:] if l]
 
     def find(self, text):
         """글자가 처음 나오는 칸의 (x, y). 나올 때까지 기다린다. 맨 윗줄은 제목 줄이라 나중에 본다."""

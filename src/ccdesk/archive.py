@@ -20,6 +20,9 @@ class ArchivePage:
         archived = actions.archived(app)
         return [self._row(app, c) for c in archived] or [Row("보관한 대화가 없어요", style="dim")]
 
+    def footer(self, app, room):
+        return []
+
     def menu(self, app):
         return []
 

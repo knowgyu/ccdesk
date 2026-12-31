@@ -3,6 +3,7 @@
 The latest prompt picks the behaviour:
   SLOW     streams an answer until `finish` is set (busy, and something to interrupt)
   WORKTREE asks to move into a new git worktree called "pay-fix"
+  CALL name {json}  calls that tool with that input
   RUNTOOL  asks to run a Bash command, which makes Claude Code ask for permission
   other    a short plain answer
 
@@ -61,6 +62,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if "Bash" in tools and "RUNTOOL" in prompt:
                 self.stream(body, tool=("Bash", {"command": TOOL_COMMAND, "description": "probe"}))
+            elif tools and prompt.startswith("CALL "):
+                _, name, given = prompt.split(" ", 2)
+                self.stream(body, tool=(name, json.loads(given)))
             elif tools and "WORKTREE" in prompt:  # 목록에는 없지만 부르면 되는 도구다.
                 self.stream(body, tool=("EnterWorktree", {"name": "pay-fix"}))
             elif tools and "SLOW" in prompt:

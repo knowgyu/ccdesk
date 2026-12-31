@@ -22,8 +22,8 @@ import fakemodel
 import harness
 from rig import Rig, missing
 
-COLS, ROWS = 104, 27
-STILL = 96, 25  # 설명 그림은 이름표 자리가 있어서 화면을 조금 줄인다
+COLS, ROWS = 104, 31
+STILL = 96, 32  # 설명 그림은 이름표 자리가 있어서 화면을 조금 줄인다
 TMUX = """
 set -g status-left "[work] "
 set -g status-right ""
@@ -51,6 +51,8 @@ PAST = [
     ("blog", "글 목록에 검색 넣어 줘", "제목으로 찾는 검색 칸을 넣었어요.", 6 * 86400),
     ("blog", "다크 모드 색 골라 줘", "배경은 짙은 남색을 추천해요.", 9 * 86400),
 ]
+# 요약에 나올 바뀐 파일. 도구를 정말 돌리지 않고 기록에만 적는다.
+FILES = {LOGIN: ["auth.py"], DEPLOY: ["deploy.sh", "README.md"], EXCEL: ["README.md", "convert.py"]}
 ANSWERS = {question: answer for _, question, answer, _ in PAST}
 ANSWERS[MORE] = ("만료된 토큰으로 요청하는 테스트부터 쓸게요.\n\n- 만료 직전에는 그대로 통과해요.\n"
                  "- 만료 뒤에는 로그인 화면으로 가요.\n- 새 토큰을 받으면 다시 열려요.\n\n"
@@ -74,7 +76,7 @@ class Model(fakemodel.Handler):
         self.event("message_start", message={
             "id": "msg_" + uuid.uuid4().hex, "type": "message", "role": "assistant", "model": body.get("model"),
             "content": [], "stop_reason": None, "stop_sequence": None,
-            "usage": {"input_tokens": 10, "output_tokens": 1}})
+            "usage": {"input_tokens": 36000 + 2900 * len(body["messages"]), "output_tokens": 1}})
         tool = TOOLS.get(known) if gate else None
         if not prompt and body.get("tools"):
             self.server.model.gates[DONE].wait(60)
@@ -129,16 +131,19 @@ class Desk(harness.World):
             path = self.folder(folder)
             self.rig.trust(path)
             sid = str(uuid.uuid4())
-            running.append((sid, age, subprocess.Popen(
+            running.append((sid, question, age, subprocess.Popen(
                 [str(self.home / ".local/bin/claude"), "-p", "--session-id", sid, question], env=self.rig.env,
                 cwd=path, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)))
-        for sid, age, process in running:
+        for sid, question, age, process in running:
             if process.wait(60):
                 raise SystemExit("예전 대화를 만들지 못했어요")
             when = time.time() - age
             path = self.transcript(sid)
             stamp = time.strftime('"timestamp":"%Y-%m-%dT%H:%M:%S.000Z"', time.gmtime(when))
-            path.write_text(re.sub(r'"timestamp":"[^"]+"', stamp, path.read_text("utf-8")), "utf-8")
+            text = re.sub(r'"timestamp":"[^"]+"', stamp, path.read_text("utf-8"))
+            edits = [{"type": "user", "isMeta": True, "toolUseResult": {"filePath": file, "structuredPatch": []}}
+                     for file in FILES.get(question, [])]
+            path.write_text("".join(json.dumps(e) + "\n" for e in edits) + text, "utf-8")
             os.utime(path, (when, when))
         for name in ("convert.py", "merge.py"):
             script = self.home / "data-tools" / name

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import threading
 from collections import namedtuple
 from datetime import datetime
 
@@ -29,6 +30,7 @@ def config_dir():
 class Transcripts:
     def __init__(self):
         self._seen = {}
+        self.paths = {}  # 대화 -> 기록 파일
 
     def load(self):
         """대화 목록. 지난번 뒤로 바뀐 파일만 다시 읽는다."""
@@ -45,7 +47,9 @@ class Transcripts:
                 continue
         self._seen = seen
         # 폴더를 옮기는 사이에는 같은 대화가 두 곳에 있을 수 있다.
-        newest = {c.sid: c for _, c in sorted(seen.values(), key=lambda found: found[0]) if c}
+        latest = sorted(((stamp, path, c) for path, (stamp, c) in seen.items() if c), key=lambda found: found[0])
+        newest = {c.sid: c for _, _, c in latest}
+        self.paths = {c.sid: path for _, path, c in latest}
         return list(newest.values())
 
 
@@ -56,6 +60,119 @@ def delete(sid):
         if os.path.isdir(extra) and not os.path.islink(extra):
             shutil.rmtree(extra)
         os.remove(path)
+
+
+# asked는 마지막으로 시킨 일, doing은 지금 하는 할 일, files는 바꾼 파일로 최근 것부터, tokens는 대화 길이다.
+Summary = namedtuple("Summary", "asked done tasks doing files tokens")
+
+
+class Summaries:
+    """보고 있는 대화의 요약. 기록이 아주 클 수 있어서 뒤에서 읽고, 다음부터는 늘어난 곳만 읽는다."""
+
+    def __init__(self):
+        self._readers = {}
+        self._thread = None
+
+    def get(self, sid, path):
+        """지금까지 읽은 요약. 처음 읽는 중이면 None이다."""
+        reader = self._readers.setdefault(sid, _Reader())
+        if not (self._thread and self._thread.is_alive()):
+            self._thread = threading.Thread(target=reader.read, args=(path,), daemon=True)
+            self._thread.start()
+            self._thread.join(0.05)  # 대부분은 이 안에 끝나서 바로 보여줄 수 있다.
+        return reader.summary
+
+
+class _Reader:
+    NEEDED = b'"user"', b'"assistant"', b"compact_boundary"
+
+    def __init__(self):
+        self.summary = None
+        self._start()
+
+    def _start(self):
+        self.at = 0  # 여기까지 읽었다
+        self.asked, self.tokens = "", 0
+        self.files, self.tasks, self.calls = {}, {}, {}
+
+    def read(self, path):
+        try:
+            with open(path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size == self.at and self.summary:
+                    return
+                if size < self.at:
+                    self._start()
+                f.seek(self.at)
+                for line in f:
+                    if not line.endswith(b"\n"):
+                        break  # 아직 다 적지 않은 줄이다.
+                    self.at += len(line)
+                    if any(word in line for word in self.NEEDED):
+                        self._add(line)
+        except OSError:
+            return
+        done = sum(t["status"] == "completed" for t in self.tasks.values())
+        doing = next((t["doing"] for t in self.tasks.values() if t["status"] == "in_progress"), "")
+        left = len(self.tasks) if done < len(self.tasks) else 0  # 다 끝난 할 일은 보여주지 않는다.
+        self.summary = Summary(self.asked, done, left, doing, tuple(reversed(self.files)), self.tokens)
+
+    def _add(self, line):
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(row, dict) or row.get("isSidechain"):
+            return
+        if row.get("subtype") == "compact_boundary":
+            self.tokens = 0  # 줄인 뒤의 길이는 다음 답에 나온다.
+        message = row.get("message")
+        blocks = message.get("content") if isinstance(message, dict) else None
+        blocks = [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+        if row.get("type") == "assistant":
+            if _answered(row):
+                self.tokens = _tokens(message.get("usage")) or self.tokens
+            for b in blocks:
+                if b.get("name") in ("TaskCreate", "TaskUpdate") and isinstance(b.get("input"), dict):
+                    self.calls[b.get("id")] = b["input"]
+        elif row.get("type") == "user":
+            if not row.get("isCompactSummary"):
+                self.asked = _question(row) or self.asked
+            call = next((self.calls.pop(b.get("tool_use_id"), None) for b in blocks if b.get("type") == "tool_result"), None)
+            result = row.get("toolUseResult")
+            if isinstance(result, dict):
+                self._result(result, call)
+
+    def _result(self, result, call):
+        path = _text(result.get("filePath"))
+        if path and "structuredPatch" in result:
+            self.files.pop(path, None)
+            self.files[path] = True
+        if isinstance(result.get("newTodos"), list):
+            self.tasks = {i: _task(t, t.get("content"), t.get("status"))
+                          for i, t in enumerate(result["newTodos"]) if isinstance(t, dict)}
+        elif call and isinstance(result.get("task"), dict):
+            if all(t["status"] == "completed" for t in self.tasks.values()):
+                self.tasks = {}
+            self.tasks[str(result["task"].get("id"))] = _task(call, call.get("subject"), "pending")
+        elif call and result.get("success"):
+            known = str(call.get("taskId"))
+            if call.get("status") == "deleted":
+                self.tasks.pop(known, None)
+            elif known in self.tasks:
+                old = self.tasks[known]
+                self.tasks[known] = {"doing": _text(call.get("activeForm")) or _text(call.get("subject")) or old["doing"],
+                                     "status": call.get("status") or old["status"]}
+
+
+def _task(given, name, status):
+    return {"doing": _text(given.get("activeForm")) or _text(name), "status": status}
+
+
+def _tokens(usage):
+    names = "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"
+    found = [usage.get(n) for n in names] if isinstance(usage, dict) else []
+    return sum(n for n in found if isinstance(n, int))
 
 
 def _read(path, st):
@@ -148,7 +265,7 @@ def _answered(row):
 
 
 def _said(row):
-    if row.get("type") != "user" or row.get("isMeta") or row.get("isSidechain"):
+    if row.get("type") != "user" or row.get("isMeta") or row.get("isCompactSummary") or row.get("isSidechain"):
         return ""
     message = row.get("message")
     content = message.get("content") if isinstance(message, dict) else ""

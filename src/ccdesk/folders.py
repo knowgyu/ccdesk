@@ -26,6 +26,9 @@ class FolderPage:
         recent = dict.fromkeys(c.folder for c in sorted(app.conversations, key=lambda c: -c.time))
         return [self._folder(app, cwd) for cwd in recent if os.path.isdir(cwd)]
 
+    def footer(self, app, room):
+        return []
+
     def menu(self, app):
         return []
 

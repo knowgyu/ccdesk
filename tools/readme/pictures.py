@@ -221,7 +221,8 @@ def still(data, path):
 
     # 왼쪽: 목록의 단추와 표시. 표시의 뜻은 화면에서 읽은 표시를 보고 고른다.
     named = [(row("+ 새 세션"), "새 대화 시작", INK), (row("◫"), "하나로/둘로 보기", INK),
-             (next(i for i, line in enumerate(texts) if line[2:].startswith("shop-api")), "폴더", INK)]
+             (next(i for i, line in enumerate(texts) if line[2:].startswith("shop-api")), "폴더", INK),
+             (row("요약"), "대화 요약", INK)]
     meanings = {"●": ("안 볼 때 끝났어요", GREEN), "○": ("쉬고 있어요", INK), "!": ("내 답을 기다려요", YELLOW)}
     seen = set()
     for i, line in enumerate(texts):
