@@ -7,6 +7,7 @@ import sys
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VERSION = "%d-%d" % (os.stat(ROOT).st_mtime_ns, os.stat(ROOT).st_size)  # 새 파일로 바뀌었는지만 가린다
 OLDEST = 3, 2  # 새 세션에 환경 변수를 넘기는 기능 등이 이때 생겼다.
 SEPARATE = 3  # 칸을 이만큼 읽을 동안 멈췄다가 끈 경계선은 따로 끈 것으로 본다.
 PASS_ON = ("CCDESK_CLAUDE", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PATH")
@@ -42,6 +43,7 @@ FIELDS = {
     "role": ("#{@ccdesk_role}", str),
     "sid": ("#{@ccdesk_sid}", str),
     "status": ("#{@ccdesk_status}", str),
+    "version": ("#{@ccdesk_version}", str),
     "home": ("#{@ccdesk_home}", str),
     "cwd": ("#{@ccdesk_cwd}", str),
     "since": ("#{@ccdesk_since}", number),

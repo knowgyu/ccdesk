@@ -82,8 +82,7 @@ class Ccdesk(Case):
         self.addCleanup(rig.close)
         w = RealWorld(rig, **options)
         self.addCleanup(w.close)
-        self.addCleanup(lambda: self.assertEqual(w.user_state(), w.user_state_before,
-                                                 "사용자의 tmux 설정이 바뀌었어요"))
+        self.addCleanup(self.check, w)
         w.shop = w.folder("shop-api")
         return w
 

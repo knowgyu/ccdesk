@@ -45,9 +45,15 @@ class Case(unittest.TestCase):
     def world(self, **options):
         w = World(**options)
         self.addCleanup(w.close)
-        self.addCleanup(lambda: self.assertEqual(w.user_state(), w.user_state_before,
-                                                 "사용자의 tmux 설정이 바뀌었어요"))
+        self.addCleanup(self.check, w)
         return w
+
+    def check(self, w):
+        """어떤 시험이든 끝날 때 지켜져야 하는 것."""
+        self.assertEqual(w.user_state(), w.user_state_before, "사용자의 tmux 설정이 바뀌었어요")
+        log = w.settings.parent / "error.log"
+        if log.is_file():
+            self.fail("숨은 오류가 있어요\n" + log.read_text("utf-8"))
 
 
 class World:
@@ -224,10 +230,15 @@ class World:
         self.wait_until(lambda: len(self.launches()) > count, "안 켜졌어요: " + title)
         return self.launches()[-1]
 
+    def unhurried(self):
+        """앞서 누른 것과 이어서 두 번 누른 것으로 치지 않을 만큼 기다린다."""
+        time.sleep(max(0, self.clicked[1] + 0.7 - time.monotonic()))
+
     def press_close(self, title):
         """그 줄의 ×를 누른다."""
         line = self.wait_until(lambda: "×" in self.row(title) and self.row(title), "×가 없어요: " + title)
         y = self.list_lines().index(line)
+        self.unhurried()
         self.click((self.find("×")[0], y))
 
     def type(self, text):

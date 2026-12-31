@@ -43,6 +43,8 @@ class ArchivePage:
 
     def open(self, app, conversation):
         actions.open_conversation(app, conversation)
+        if app.asking:
+            return  # 아직 열지 않았다.
         actions.unarchive(app, conversation.sid)
         self.close(app)
 

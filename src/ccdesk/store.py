@@ -1,6 +1,7 @@
 """설정과 화면 상태를 저장하는 한 곳. 목록 프로세스와 `ccdesk set`이 쓴다."""
 import json
 import os
+import traceback
 
 # 새 설정은 여기에 기본값을 더한다. 저장된 값의 종류가 기본값과 다르면 기본값을 쓴다.
 DEFAULTS = {
@@ -19,6 +20,20 @@ DEFAULTS = {
 def path():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, "ccdesk", "settings.json")
+
+
+def log_path():
+    return os.path.join(os.path.dirname(path()), "error.log")
+
+
+def log_error():
+    """마지막 오류 하나만 남긴다. 대화 내용은 적지 않는다."""
+    try:
+        os.makedirs(os.path.dirname(log_path()), exist_ok=True)
+        with open(log_path(), "w", encoding="utf-8") as f:
+            traceback.print_exc(file=f)
+    except OSError:
+        pass
 
 
 _kept = {}  # 저장하지 못한 값. 이번 실행 동안만 쓴다.

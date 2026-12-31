@@ -13,8 +13,9 @@ from .transcripts import LONGEST, config_dir
 
 BUSY, WAITING, IDLE, FINISHED, UNKNOWN = "busy", "waiting", "idle", "finished", ""
 
-# pane은 이 tmux 안에 없으면 "". name은 사용자가 붙인 이름이고 없으면 "". time은 이 대화를 켠 때다.
-Live = namedtuple("Live", "sid pane status pid cwd name time")
+# pane은 이 tmux 안에 없으면 "". name은 사용자가 붙인 이름이고 없으면 "". time은 이 대화를 켠 때,
+# changed는 지금 상태가 된 때다. 옛 버전이라 모르면 0이다.
+Live = namedtuple("Live", "sid pane status pid cwd name time changed")
 
 
 def read(panes):
@@ -35,7 +36,7 @@ def read(panes):
     found += jobs.values()
     known = {r.pane for r in found}
     # 옛 Claude Code는 세션 기록이 없고, 막 켠 것도 아직 없다. ccdesk가 연 것은 칸의 표시로 안다.
-    found += [Live(p.sid, p.id, UNKNOWN, p.pid, unquote(p.cwd), "", p.since)
+    found += [Live(p.sid, p.id, UNKNOWN, p.pid, unquote(p.cwd), "", p.since, 0)
               for p in panes.values() if p.role == desk.CLAUDE and p.id not in known]
     # 같은 대화가 여러 곳에 켜져 있으면 ccdesk 칸, 다른 칸, 칸 없음 순으로 고른다.
     found.sort(key=lambda r: (r.pane != "", r.pane in panes and panes[r.pane].role == desk.CLAUDE))
@@ -46,6 +47,24 @@ def started(pid):
     """프로세스가 시작한 시각. 죽었으면 None. 번호가 재사용됐는지는 이것으로 가린다."""
     stat = _stat(pid)
     return stat[19] if stat and stat[0] != "Z" else None
+
+
+def elsewhere(sid):
+    """홈 폴더를 같이 쓰는 다른 컴퓨터에서 켠 기록이 있는지. 거기서 아직 돌고 있는지는 여기서 알 수 없다."""
+    try:
+        with open("/etc/machine-id", encoding="ascii") as f:
+            here = "linux:%s:" % f.read().strip()
+    except (OSError, ValueError):
+        return False
+    for path in glob.glob(os.path.join(glob.escape(config_dir()), "sessions", "*.json")):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if data.get("sessionId") == sid and not str(data.get("pidDomain") or here).startswith(here):
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
 
 
 def stop(pid):
@@ -80,7 +99,8 @@ def _records():
                 name = data.get("name") if data.get("nameSource") == "user" else ""
                 status = data.get("status")
                 r = Live(str(data["sessionId"]), "", status if status in (BUSY, WAITING, IDLE) else UNKNOWN,
-                         int(data["pid"]), str(data["cwd"]), str(name or "")[:LONGEST], since / 1000)
+                         int(data["pid"]), str(data["cwd"]), str(name or "")[:LONGEST], since / 1000,
+                         (data.get("statusUpdatedAt") or 0) / 1000)
                 if data.get("kind") == "bg":
                     job = str(data.get("jobId") or r.sid)
                     # 옮기기 전의 제목이 이름으로 온다. 없으면 작업 번호가 온다.

@@ -112,7 +112,10 @@ class Summary(Case):
         w = self.desk([{"type": "user", "message": 3, "toolUseResult": {"filePath": 5, "structuredPatch": 1}},
                        {"type": "assistant", "message": {"model": "m", "usage": [], "content": [
                            3, {"type": "tool_use", "id": [], "name": "TaskCreate", "input": 1}]}},
-                       {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": []}]},
+                       *created(1, "할 것", "하는 중"),
+                       {"type": "assistant", "message": {"model": "m", "content": [
+                           {"type": "tool_use", "id": [], "name": "TaskCreate", "input": {"subject": {}}}]}},
+                       {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": {}}]},
                         "toolUseResult": {"newTodos": [1, {"content": 3, "status": []}]}},
                        said("그다음 일")])
         w.start("로그인")

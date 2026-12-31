@@ -175,6 +175,22 @@ class Elsewhere(Case):
         self.assertEqual(len(w.panes(role="claude")), 0)
 
 
+    def test_다른_컴퓨터에서_켠_기록이_있으면_한_번_더_눌러야_열린다(self):
+        w = self.world()
+        sid = w.conversation(w.folder("shop-api"), "로그인 고치기")
+        path = w.config / "sessions" / "1.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"pid": 1, "sessionId": sid, "cwd": "/", "status": "busy", "procStart": "0",
+                                    "pidDomain": "linux:%s:pid:[1]" % ("0" * 32)}))
+        w.ccdesk()
+        w.click("로그인 고치기")
+        w.wait_for("다른 컴퓨터에서")
+        self.assertEqual(w.launches(), [])
+        w.unhurried()
+        w.start("로그인 고치기")
+        w.wait_gone("다른 컴퓨터에서")
+
+
 class Nested(Case):
     def test_대화_안에서_돌린_Claude는_따로_나오지_않는다(self):
         w = self.world()
@@ -272,6 +288,20 @@ class Close(Case):
         w.press_close("로그인 고치기")
         w.wait_for("대화를 껐어요")
         self.assertTrue(gone(pid))
+
+    def test_작업_중인_대화의_단추를_빠르게_두_번_눌러도_안_꺼진다(self):
+        w, login, pid = self.one()
+        w.set_status(login, "busy")
+        w.wait_mark("로그인 고치기", SPINNER)
+        y = w.list_lines().index(w.row("로그인 고치기"))
+        at = w.find("×")[0], y
+        w.click(at)
+        w.click(at)
+        w.wait_for("한 번 더")
+        time.sleep(1.2)
+        self.assertFalse(gone(pid))
+        w.click(at)
+        w.wait_until(lambda: gone(pid), "안 꺼졌어요")
 
     def test_상태를_모르는_옛_버전도_한_번_더_눌러서_끈다(self):
         w, login, pid = self.one(env={"FAKE_NO_RECORD": "1"})

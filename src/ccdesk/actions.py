@@ -13,6 +13,14 @@ RISKY = {live.BUSY: "작업 중이에요.", live.WAITING: "확인을 기다리�
 LEFT, RIGHT = 0, 1
 
 
+def confirm(app, question, notice):
+    """되물은 뒤에 다시 고른 것이면 True. 아니면 되묻는다. 습관처럼 빠르게 두 번 누른 것은 답으로 치지 않는다."""
+    if app.asked == question and not app.quick:
+        return True
+    app.asked, app.asking, app.notice = question, True, notice
+    return False
+
+
 def open_conversation(app, conversation, side=None):
     """side를 주면 그쪽 칸에, 없으면 마지막으로 쓴 칸에 연다."""
     layout = app.layout
@@ -35,6 +43,10 @@ def open_conversation(app, conversation, side=None):
         _aim(layout, side)
         desk.show(ended.id, move=side is not None)  # 안 보는 사이에 오류로 끝났으면 이유부터 보여준다.
         return
+    # 두 곳에서 이어 가면 대화 기록이 섞인다.
+    if live.elsewhere(conversation.sid) and not confirm(
+            app, ("open", conversation.sid), "다른 컴퓨터에서 켜져 있을 수 있어요. 거기서 껐다면 한 번 더 눌러서 여세요."):
+        return
     # worktree는 일이 끝나면 지워진다. 그러면 원래 폴더에서 연다.
     cwd = conversation.cwd if os.path.isdir(conversation.cwd) else conversation.folder
     _start(layout, cwd, conversation.sid, "--resume", side)
@@ -53,9 +65,8 @@ def close_conversation(app, sid, sure=False):
     running = app.live.get(sid)
     if not running:
         return
-    if running.status in RISKY and app.asked != sid and not sure:
-        app.asked = sid
-        app.notice = RISKY[running.status] + " 그래도 끄려면 ×를 한 번 더 누르세요."
+    if running.status in RISKY and not sure and not confirm(
+            app, sid, RISKY[running.status] + " 그래도 끄려면 ×를 한 번 더 누르세요."):
         return
     with live.ending(running.pid):
         if layout.owns(running.pane):
@@ -88,7 +99,7 @@ def archived(app):
 
 def archive(app, sid):
     close_conversation(app, sid)
-    if app.asked != sid or sid not in live.read(desk.Layout().panes):
+    if not app.asking:
         unpin(app, sid)
         store.put("archived", [sid, *_without("archived", sid)])
 
@@ -103,9 +114,7 @@ def delete_button(app, sid):
 
 def delete(app, sid):
     """기록을 지운다. 되돌릴 수 없어서 한 번 더 고르게 한다."""
-    if app.asked != ("delete", sid):
-        app.asked = "delete", sid
-        app.notice = "지우면 되돌릴 수 없어요. 지우려면 다시 우클릭해서 정말 삭제를 고르세요."
+    if not confirm(app, ("delete", sid), "지우면 되돌릴 수 없어요. 지우려면 다시 우클릭해서 정말 삭제를 고르세요."):
         return
     close_conversation(app, sid, sure=True)
     for p in app.layout.panes.values():

@@ -8,7 +8,7 @@ import threading
 from collections import namedtuple
 from datetime import datetime
 
-from . import worktree
+from . import store, worktree
 
 CHUNK = 128 * 1024
 LONGEST = 200  # 제목의 글자 수. 첫 질문이 아주 길면 tmux에 넘길 수 없다.
@@ -77,10 +77,18 @@ class Summaries:
         """지금까지 읽은 요약. 처음 읽는 중이면 None이다."""
         reader = self._readers.setdefault(sid, _Reader())
         if not (self._thread and self._thread.is_alive()):
-            self._thread = threading.Thread(target=reader.read, args=(path,), daemon=True)
+            self._thread = threading.Thread(target=_carefully, args=(reader.read, path), daemon=True)
             self._thread.start()
             self._thread.join(0.05)  # 대부분은 이 안에 끝나서 바로 보여줄 수 있다.
         return reader.summary
+
+
+def _carefully(read, path):
+    """따로 도는 곳에서 난 오류는 파이썬이 화면에 바로 찍어서 목록을 망가뜨린다."""
+    try:
+        read(path)
+    except Exception:
+        store.log_error()
 
 
 class _Reader:
@@ -134,11 +142,11 @@ class _Reader:
                 self.tokens = _tokens(message.get("usage")) or self.tokens
             for b in blocks:
                 if b.get("name") in ("TaskCreate", "TaskUpdate") and isinstance(b.get("input"), dict):
-                    self.calls[b.get("id")] = b["input"]
+                    self.calls[str(b.get("id"))] = b["input"]
         elif row.get("type") == "user":
             if not row.get("isCompactSummary"):
                 self.asked = _question(row) or self.asked
-            call = next((self.calls.pop(b.get("tool_use_id"), None) for b in blocks if b.get("type") == "tool_result"), None)
+            call = next((self.calls.pop(str(b.get("tool_use_id")), None) for b in blocks if b.get("type") == "tool_result"), None)
             result = row.get("toolUseResult")
             if isinstance(result, dict):
                 self._result(result, call)

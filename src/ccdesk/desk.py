@@ -73,11 +73,19 @@ def open_window(width):
     layout = Layout()
     if not layout.window:
         pane = _new_pane("new-window", "-n", "ccdesk", command=("_empty",), role=EMPTY)
-        for name, value in WINDOW.items():
-            tmux.run("set-option", "-w", "-t", pane, name, value)
+        _dress(pane)
         _count_resizes(pane)
+    elif layout.list and layout.list.version != tmux.VERSION:
+        # 새 파일을 받고 다시 쳤다. 목록만 새것으로 바꾸고 대화는 그대로 둔다.
+        _dress(layout.list.id)
+        tmux.run("respawn-pane", "-k", "-t", layout.list.id, *tmux.program("_list"))
     layout = repair(width)
     tmux.run("switch-client", "-t", layout.window)
+
+
+def _dress(pane):
+    for name, value in WINDOW.items():
+        tmux.run("set-option", "-w", "-t", pane, name, value)
 
 
 def _count_resizes(pane):

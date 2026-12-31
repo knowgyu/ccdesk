@@ -1,8 +1,13 @@
 """목록이 꺼지거나 멈추기 쉬운 상황."""
 import os
+import shutil
+import sys
 import time
+import zipapp
 
-from harness import Case
+from harness import HERE, SPINNER, Case, gone
+
+SOURCE = HERE.parent / "src"
 
 
 class Trouble(Case):
@@ -104,6 +109,65 @@ class Trouble(Case):
             w.wait_gone("ccdesk 창이 없어요")
         self.assertEqual(w.launches(), [])
         self.assertEqual([p["pid"] for p in w.panes(role="list")], [pid])
+
+
+class Program(Case):
+    """받은 파일을 바꾸거나, 그 안에 문제가 있을 때."""
+
+    def copy(self, w, old="", new="", name="model.py"):
+        """이 World에서만 쓰는 ccdesk. old를 new로 바꿔서 일부러 고장 낸다."""
+        place = w.dir / "copy"
+        shutil.copytree(SOURCE, place, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+        path = place / "ccdesk" / name
+        text = path.read_text("utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), "utf-8")
+        zipapp.create_archive(place, w.dir / "program")
+        w.command = lambda *args: "%s %s" % (sys.executable, w.dir / "program")
+
+    def test_새_파일로_바꾸고_다시_치면_목록만_바뀌고_대화는_계속_돈다(self):
+        w = self.world()
+        self.copy(w)
+        cwd = w.folder("shop-api")
+        login, deploy = w.conversation(cwd, "로그인"), w.conversation(cwd, "배포", age=60)
+        w.ccdesk()
+        pids = [w.start(title)["pid"] for title in ("로그인", "배포")]
+        w.set_status(deploy, "busy")
+        w.wait_mark("배포", SPINNER)
+        w.set_status(login, "busy")
+        w.wait_mark("로그인", SPINNER)
+        w.set_status(login, "idle")
+        w.wait_mark("로그인", "●")
+        before = w.panes(role="list")[0]
+        self.copy(w, "둘로 보기", "새 버전")
+        w.key("C-b", "0")
+        w.ccdesk()
+        w.wait_for("새 버전")
+        w.wait_mark("로그인", "●")
+        w.wait_mark("배포", SPINNER)
+        after = w.panes(role="list")[0]
+        self.assertNotEqual(after["pid"], before["pid"])
+        self.assertEqual((after["id"], after["width"]), (before["id"], before["width"]))
+        self.assertFalse(any(map(gone, pids)))
+        self.assertEqual(len(w.launches()), 2)
+        w.key("C-b", "0")
+        w.ccdesk()
+        self.assertEqual(w.panes(role="list")[0]["pid"], after["pid"], "바뀐 것이 없는데 다시 켰어요")
+
+    def test_예상_못_한_오류가_나도_목록이_꺼지지_않고_기록이_남는다(self):
+        w = self.world()
+        self.copy(w, "def toggle_summary(app):", "def toggle_summary(app):\n    raise KeyError('일부러')")
+        w.conversation(w.folder("shop-api"), "로그인")
+        w.ccdesk()
+        w.start("로그인")
+        w.click("── 요약")
+        w.wait_for("문제가 생겨서")
+        log = w.settings.parent / "error.log"
+        self.assertIn("일부러", log.read_text("utf-8"))
+        log.unlink()
+        w.click("둘로 보기")
+        w.wait_for("하나로 보기")
+        w.wait_gone("문제가 생겨서")
 
 
 def cpu(pid):

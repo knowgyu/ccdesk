@@ -6,7 +6,7 @@ import re
 import time
 from urllib.parse import unquote
 
-from . import actions, desk, live, model, store, tmux, width
+from . import actions, desk, live, model, store, text, tmux, width
 from .pointer import Pointer
 from .rows import folder_name
 from .screen import MOVE, PRESS, RELEASE, RIGHT_PRESS, WHEEL_DOWN, WHEEL_UP, Menu, Mouse, Screen, row_name
@@ -15,6 +15,7 @@ from .transcripts import Summaries, Transcripts, unsaved
 REFRESH = 1.0
 UNUSED = 3  # 말을 걸지 않고 떠난 대화를 끌 때까지 기다리는 시간. 막 보낸 말이 기록되기 전일 수 있다.
 DOUBLE = 0.3  # tmux는 이 안에 또 누르면 두 번 누른 것으로 보고, 이만큼 더 지난 뒤에 처리한다
+QUICK = 0.5  # 두 번 누르기로 볼 간격
 LOOK_OUTSIDE = 0.2  # 메뉴가 열렸거나 마우스가 막 멈췄을 때 목록 밖을 살피는 간격
 WHEEL = 3  # 휠 한 칸에 넘길 줄 수
 MOUSE_OFF = "마우스가 꺼져 있어요. 켜려면 tmux 안에서 이렇게 치세요: tmux set -g mouse on"
@@ -38,14 +39,16 @@ class App:
         self.conversations, self.live, self.layout = [], {}, None
         self.titles = {}  # 칸 번호 -> 지금 달아 둔 (제목, 폴더 이름)
         self.quiet = {}  # 대화가 끝난 가져온 칸 -> 그것을 처음 본 때
-        self.asked = ""  # 한 번 더 누르면 끌 대화. 지울 것이면 ("delete", 대화)
+        self.asked = ""  # 되물은 것. 끌 대화의 번호이거나 ("delete", 대화), ("open", 대화)
+        self.asking = False  # 이번에 누른 것이 되물음으로 끝났는지
         self.saved = set()  # 기록이 있는 대화
         self.working = set()  # 켠 뒤로 말을 건 대화
-        self.since = {}  # 대화 -> (지금 상태, 그 상태가 된 것을 본 때). 처음부터 그 상태였으면 때는 None이다.
         self.unused = {}  # 말을 걸지 않고 떠난 대화 -> 떠난 것을 처음 본 때
         self.watch = live.Watch()
         self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
+        self.quick = False  # 습관처럼 빠르게 두 번 누른 것인지
         self.guard = None  # 입력을 지킬 대화 칸과 언제까지 지킬지
+        self.failures = []  # 예상하지 못한 오류가 난 때
         self.match_colours()
 
     def match_colours(self):
@@ -99,12 +102,6 @@ class App:
         talked = {c.sid: c.talked for c in self.conversations}
         self.working = {sid for sid, r in self.live.items()
                         if sid in self.working or r.status in model.URGENT or talked.get(sid, 0) > r.time}
-
-        first = not self.since
-        for sid, r in self.live.items():
-            if self.since.get(sid, ("",))[0] != r.status:
-                self.since[sid] = r.status, None if first or sid not in self.since else time.monotonic()
-        self.since = {sid: s for sid, s in self.since.items() if sid in self.live}
 
     def close_unused(self):
         """구경만 하고 다른 대화로 넘어간 것은 끈다. 상태를 모르거나 사용자가 다른 창에서 켠 것은 두고 본다."""
@@ -186,7 +183,7 @@ class App:
                     self.pointer.held = False
             elif self.menu:
                 if kind in (PRESS, RIGHT_PRESS):
-                    self.menu = None
+                    self.menu, self.quick = None, False
                     self.do(self.screen.action_at(x, y) if kind == PRESS else None)
                     self.give_back()
             elif kind == RIGHT_PRESS:
@@ -199,6 +196,7 @@ class App:
                 self.cursor = None
                 # 첫 번째를 처리하는 동안 두 번째가 밀렸을 수 있어 넉넉히 본다.
                 self.double = time.monotonic() - self.pressed < 1
+                self.quick = time.monotonic() - self.pressed < QUICK
                 self.pressed = time.monotonic()
                 self.do(self.screen.action_at(x, y))
         elif event == curses.KEY_RESIZE:
@@ -253,7 +251,7 @@ class App:
 
     def do(self, action):
         self.notice = ""
-        asked = self.asked
+        self.asking = False
         try:
             if action:
                 self.look()  # 화면을 바꾸기 전에 보던 상태를 기억해야 끝남을 잘못 띄우지 않는다.
@@ -269,7 +267,7 @@ class App:
                 if chosen and self.double:
                     self.guard = chosen, self.pressed + 2 * DOUBLE
         finally:
-            if self.asked == asked:
+            if not self.asking:
                 self.asked = ""
 
     def move_cursor(self, step):
@@ -292,7 +290,18 @@ class App:
 
     def press_cursor(self):
         rows = [*self.page.header(self), *self.page.rows(self)]
+        self.quick = False
         self.do(next((r.action for r in rows if self.cursor and row_name(r) == self.cursor), None))
+
+    def survive(self):
+        """예상하지 못한 오류가 나도 목록을 끄지 않는다. 쉬지 않고 나면 멈춘다. except 안에서 부른다."""
+        now = time.monotonic()
+        self.failures = [t for t in self.failures if now - t < 10] + [now]
+        store.log_error()
+        if not self.layout or len(self.failures) > 20:
+            raise
+        self.menu = None
+        self.notice = "문제가 생겨서 화면을 다시 그렸어요. 계속되면 %s 파일을 확인해 주세요." % text.short(store.log_path())
 
     def loop(self):
         self.screen.draw([], [], "대화를 읽고 있어요…")
@@ -329,12 +338,14 @@ class App:
                 self.notice = str(e)
                 if not self.layout:
                     raise
+            except Exception:
+                self.survive()
 
 
 def run():
     for name in ("COLUMNS", "LINES"):
         os.environ.pop(name, None)  # 있으면 curses가 칸의 크기 대신 쓴다.
-    tmux.tag(os.environ["TMUX_PANE"], role=desk.LIST)
+    tmux.tag(os.environ["TMUX_PANE"], role=desk.LIST, version=tmux.VERSION)
     # 처음 TERM이 screen이면 curses가 8색만 쓴다. tmux 안에서는 이 이름이 늘 맞다.
     if tmux.terminfo_256("screen-256color"):
         os.environ["TERM"] = "screen-256color"

@@ -244,9 +244,9 @@ def conversation_rows(app, c):
 
 def elapsed(app, c, status):
     """그 상태로 몇 초 지났는지. 모르면 0이다."""
-    seen = app.since.get(c.sid, ("", None))[1]
-    if status in (live.BUSY, live.WAITING) and seen:
-        return time.monotonic() - seen
+    changed = app.live[c.sid].changed
+    if status in (live.BUSY, live.WAITING) and changed:
+        return time.time() - changed
     # 끝났거나 답을 기다리면 마지막 말 뒤로 바뀐 것이 없다. 열어 봐도, ccdesk를 껐다 켜도 이어서 센다.
     return time.time() - c.talked if c.talked and status in (live.WAITING, live.FINISHED, live.IDLE) else 0
 

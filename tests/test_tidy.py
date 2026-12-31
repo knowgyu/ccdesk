@@ -131,6 +131,20 @@ class TwoLines(Tidy):
         w.click("로그인")
         self.wait_under(w, "로그인", "봤어요 40분 · shop-api")
 
+    def test_기다린_시간은_ccdesk를_나중에_켜도_맞다(self):
+        w = self.world()
+        sid = w.conversation(w.folder("shop-api"), "로그인")
+        w.type("%s --resume %s" % (w.fake, sid))
+        w.key("Enter")
+        w.wait_until(w.launches, "안 켜졌어요")
+        w.set_status(sid, "waiting", statusUpdatedAt=int(time.time() - 25 * 60 - 5) * 1000)
+        w.key("C-b", "c")
+        w.wait_until(lambda: len(w.panes()) == 2, "새 창이 없어요")
+        w.ccdesk()
+        self.wait_under(w, "로그인", "답을 기다려요 25분 · shop-api")
+        w.set_status(sid, "busy", statusUpdatedAt=int(time.time() - 3 * 60 - 5) * 1000)
+        self.wait_under(w, "로그인", "작업 중 3분 · shop-api")
+
     def test_창_이름에_기다리는_것과_끝난_것의_수가_붙는다(self):
         w = self.desk(talked=True)
         for title in ("로그인", "배포", "엑셀"):
