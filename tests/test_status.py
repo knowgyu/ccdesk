@@ -230,12 +230,12 @@ class Close(Case):
 
     def test_보이던_대화를_끄면_칸은_남고_다시_열_수_있다(self):
         w, login, pid = self.one()
-        before = {(p["left"], p["width"]) for p in w.panes(window_name="ccdesk")}
+        before = {(p["left"], p["width"]) for p in w.panes(session_name="work")}
         w.press_close("로그인 고치기")
         w.wait_for("대화를 껐어요")
         w.wait_gone("가짜 Claude")
         self.assertTrue(gone(pid))
-        self.assertEqual({(p["left"], p["width"]) for p in w.panes(window_name="ccdesk")}, before)
+        self.assertEqual({(p["left"], p["width"]) for p in w.panes(session_name="work")}, before)
         w.wait_mark("로그인 고치기", "")
         w.start("로그인 고치기")
         w.wait_for("가짜 Claude --resume " + login)

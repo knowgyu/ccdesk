@@ -106,6 +106,7 @@ class Bring(Case):
     def test_대화를_스스로_끝내면_돌아간다(self):
         w = self.desk()
         self.bring(w)
+        w.wait_until(lambda: w.panes(role="guest", active=1), "입력이 안 옮겨 갔어요")
         w.type("/exit")
         w.key("Enter")
         w.wait_for("Claude Code가 끝났어요")

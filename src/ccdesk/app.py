@@ -2,6 +2,7 @@
 import contextlib
 import curses
 import os
+import re
 import time
 from urllib.parse import unquote
 
@@ -78,7 +79,14 @@ class App:
         self.find_working()
         self.close_unused()
         self.set_titles()
+        self.name_window()
         self.summarize()
+
+    def name_window(self):
+        """사용자가 창 이름을 직접 바꿨거나 목록을 다른 창으로 옮겼으면 그대로 둔다."""
+        me, name = self.layout.list, model.window_name(self)
+        if me and me.window_name != name and re.fullmatch("ccdesk( [!●][0-9]+)*", me.window_name):
+            tmux.run("rename-window", "-t", me.window, name)
 
     def summarize(self):
         """입력이 있는 쪽, 목록에 있으면 마지막으로 쓴 쪽의 대화를 요약한다."""

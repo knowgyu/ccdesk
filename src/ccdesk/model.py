@@ -12,7 +12,7 @@ SPIN = 0.15
 MARKS = {live.WAITING: "!", live.FINISHED: "●", live.IDLE: "○", live.UNKNOWN: "·", "off": " "}
 URGENT = live.WAITING, live.FINISHED, live.BUSY  # 색을 넣어 알리는 상태. 급한 것부터다.
 STARTING = 5  # Claude Code가 켜져서 기록을 남길 때까지 넉넉히 잡은 시간
-STATES = {live.WAITING: "답을 기다려요", live.FINISHED: "끝났어요", live.BUSY: "작업 중", live.IDLE: "쉬는 중",
+STATES = {live.WAITING: "답을 기다려요", live.FINISHED: "끝났어요", live.BUSY: "작업 중", live.IDLE: "봤어요",
           live.UNKNOWN: "켜져 있어요"}
 FEW = 5  # 폴더마다 처음에 보여줄 대화 수
 
@@ -232,14 +232,30 @@ def conversation_rows(app, c):
     running = app.live.get(c.sid)
     if not running or c.sid not in app.working or store.get("spacing") == "compact":
         return [row]
-    since = app.since.get(c.sid, ("", None))[1]
-    said = STATES[running.status]
-    if running.status == live.BUSY and since and time.monotonic() - since >= 60:
-        said += " " + ago(time.monotonic() - since)
+    said = STATES[running.status] if c.talked or running.status != live.IDLE else "쉬는 중"
+    passed = elapsed(app, c, running.status)
+    if passed >= 60:
+        said += " " + ago(passed)
     where = folder_name(c.folder) + (" ⎇ " + c.tree if c.tree else "")
     return [row._replace(note=""),
             Row(" · " + where, row.action, row.style, mark_style=row.mark_style, menu=row.menu, key=row.key,
                 lead=said, under=True)]
+
+
+def elapsed(app, c, status):
+    """그 상태로 몇 초 지났는지. 모르면 0이다."""
+    seen = app.since.get(c.sid, ("", None))[1]
+    if status in (live.BUSY, live.WAITING) and seen:
+        return time.monotonic() - seen
+    # 끝났거나 답을 기다리면 마지막 말 뒤로 바뀐 것이 없다. 열어 봐도, ccdesk를 껐다 켜도 이어서 센다.
+    return time.time() - c.talked if c.talked and status in (live.WAITING, live.FINISHED, live.IDLE) else 0
+
+
+def window_name(app):
+    """ccdesk 창의 이름. 다른 창에 있어도 보이게 답을 기다리는 대화와 안 본 사이에 끝난 대화의 수를 붙인다."""
+    statuses = [r.status for r in app.live.values()]
+    counts = [(MARKS[s], statuses.count(s)) for s in (live.WAITING, live.FINISHED)]
+    return " ".join(["ccdesk", *(mark + str(n) for mark, n in counts if n)])
 
 
 def conversation_row(app, c):

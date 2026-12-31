@@ -23,6 +23,7 @@ def yes(value):
 FIELDS = {
     "id": ("#{pane_id}", str),
     "window": ("#{window_id}", str),
+    "window_name": ("#{window_name}", str),
     "session": ("#{session_name}", str),
     "pid": ("#{pane_pid}", number),
     "active": ("#{pane_active}", yes),

@@ -185,11 +185,11 @@ class Ccdesk(Case):
         w.new_session(w.shop)
         w.ask("첫 질문")
         w.ask("WORKTREE")
-        w.wait_until(lambda: w.row("첫 질문") and "쉬는 중 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
+        w.wait_until(lambda: w.row("첫 질문") and "봤어요 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
         w.say("/clear")
         w.wait_until(lambda: "첫 질문" not in w.main(), "화면이 안 비워졌어요")
         w.ask("둘째 질문")
-        w.wait_until(lambda: w.row("둘째 질문") and "쉬는 중 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
+        w.wait_until(lambda: w.row("둘째 질문") and "봤어요 · shop-api ⎇ pay-fix" in w.screen(), "worktree 이름이 없어요")
         self.assertEqual(w.list_items().count("pay-fix"), 0)
         w.wait_mark("둘째 질문", "○")
         w.click("첫 질문")  # worktree가 살아 있을 때
@@ -330,7 +330,7 @@ class Ccdesk(Case):
         w.click("둘로 보기")
         w.wait_for("하나로 보기")
         w.new_session(w.shop)
-        w.wait_until(lambda: len(w.panes(role="claude", window_name="ccdesk")) == 2, "둘로 안 보여요")
+        w.wait_until(lambda: len(w.panes(role="claude", session_name="work")) == 2, "둘로 안 보여요")
         self.assertEqual(os.listdir(place), ["ccdesk"])
 
 

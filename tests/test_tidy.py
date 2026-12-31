@@ -78,7 +78,9 @@ class Working(Tidy):
     def test_말을_걸지_않은_새_세션도_떠나면_목록에서_없어진다(self):
         w = self.desk()
         w.click("shop-api", button=2)
-        w.click((6, next(y for y, l in enumerate(w.list_lines()) if l.strip().startswith("새 세션"))))
+        y = w.wait_until(lambda: next((y for y, l in enumerate(w.list_lines()) if l.strip().startswith("새 세션")), None),
+                         "메뉴가 안 떴어요")
+        w.click((6, y))
         w.wait_until(lambda: "새 세션" in w.list_items(), "새 세션이 없어요")
         w.start("배포")
         self.wait_items(w, "shop-api", "로그인", "배포", "엑셀")
@@ -96,7 +98,7 @@ class TwoLines(Tidy):
     def test_작업_중인_대화는_아랫줄에_상태와_폴더가_나온다(self):
         w = self.desk(talked=True)
         w.start("로그인")
-        self.wait_under(w, "로그인", "쉬는 중 · shop-api")
+        self.wait_under(w, "로그인", "봤어요 · shop-api")
         self.assertRegex("\n".join(w.list_lines()), r"작업 중 +1 *\n")
         for status, text in (("busy", "작업 중 · shop-api"), ("waiting", "답을 기다려요 · shop-api")):
             w.set_status(self.sids[0], status)
@@ -107,11 +109,57 @@ class TwoLines(Tidy):
         # 순서는 상태가 바뀌어도 그대로다.
         self.wait_items(w, "작업 중", "로그인", "배포", "shop-api", "엑셀")
 
+    def tab(self, w):
+        return w.panes(role="list")[0]["window_name"]
+
+    def wait_tab(self, w, name):
+        w.wait_until(lambda: self.tab(w) == name, lambda: "창 이름이 달라요: " + self.tab(w))
+
+    def test_끝난_뒤_지난_시간은_열어_봐도_이어진다(self):
+        w = self.world()
+        sid = w.conversation(w.folder("shop-api"), "로그인", age=40 * 60 + 5, talked=False)
+        w.conversation(w.folder("data-tools"), "엑셀", age=9000, talked=False)
+        w.ccdesk()
+        w.start("로그인")
+        self.talk(w, "로그인", sid)
+        self.wait_under(w, "로그인", "봤어요 40분 · shop-api")
+        w.set_status(sid, "busy")
+        self.wait_under(w, "로그인", "작업 중 · shop-api")
+        w.start("엑셀")
+        w.set_status(sid, "idle")
+        self.wait_under(w, "로그인", "끝났어요 40분 · shop-api")
+        w.click("로그인")
+        self.wait_under(w, "로그인", "봤어요 40분 · shop-api")
+
+    def test_창_이름에_기다리는_것과_끝난_것의_수가_붙는다(self):
+        w = self.desk(talked=True)
+        for title in ("로그인", "배포", "엑셀"):
+            w.start(title)
+        self.assertEqual(self.tab(w), "ccdesk")
+        for sid in self.sids[:2]:
+            w.set_status(sid, "busy")
+        for title in ("로그인", "배포"):
+            w.wait_mark(title, SPINNER)
+        w.set_status(self.sids[0], "waiting")
+        self.wait_tab(w, "ccdesk !1")
+        w.key("C-b", "0")  # 다른 창에 있어도 바뀐다.
+        w.set_status(self.sids[1], "idle")
+        self.wait_tab(w, "ccdesk !1 ●1")
+        self.assertIn("ccdesk !1 ●1", w.screen().splitlines()[-1])
+        w.key("C-b", "1")
+        w.click("배포")
+        self.wait_tab(w, "ccdesk !1")
+        w.inner("rename-window", "-t", w.panes(role="list")[0]["window_id"], "내 이름")
+        w.set_status(self.sids[0], "idle")
+        w.wait_mark("로그인", "●")
+        time.sleep(1.2)
+        self.assertEqual(self.tab(w), "내 이름")
+
     def test_두_줄이_한_줄처럼_눌리고_밝아지고_방향키로는_한_번에_넘어간다(self):
         w = self.desk(talked=True)
         for title in ("로그인", "배포"):
             w.start(title)
-            w.wait_until(lambda: self.under(w, title).startswith("쉬는"), "두 줄이 아니에요")
+            w.wait_until(lambda: self.under(w, title).startswith("봤어요"), "두 줄이 아니에요")
         y = w.list_lines().index(w.row("로그인"))
         w.move(12, y + 1)
         for row in (y, y + 1):
@@ -134,7 +182,7 @@ class TwoLines(Tidy):
         w.ccdesk()
         w.start("로그인")
         w.wait_mark("로그인", "○")
-        self.assertNotIn("쉬는 중", w.screen())
+        self.assertNotIn("봤어요", w.screen())
 
     def test_다_작업_중인_폴더는_맨_아래로_간다(self):
         w = self.world()

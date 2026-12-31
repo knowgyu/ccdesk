@@ -150,6 +150,12 @@ class Desk(harness.World):
             script.write_text("#!/bin/sh\necho '매출.csv 재고.csv 반품.csv'\n")
             script.chmod(0o755)
 
+    def aged(self, question, seconds):
+        """그 대화의 마지막 말을 seconds초 전에 한 것으로 바꾼다."""
+        path = next(p for p in self.config.glob("projects/*/*.jsonl") if question in p.read_text("utf-8"))
+        stamp = time.strftime('"timestamp":"%Y-%m-%dT%H:%M:%S.000Z"', time.gmtime(time.time() - seconds))
+        path.write_text(re.sub(r'"timestamp":"[^"]+"', stamp, path.read_text("utf-8")), "utf-8")
+
     # ---- 적기
 
     def now(self):
@@ -227,7 +233,7 @@ class Desk(harness.World):
     def main(self, text):
         def shown():
             return any(text in self.inner("capture-pane", "-p", "-t", p["id"])
-                       for p in self.panes(role="claude", window_name="ccdesk"))
+                       for p in self.panes(role="claude", session_name="work"))
         self.wait_until(shown, "대화 칸에 안 나와요: " + text)
 
     def ask(self, text):
@@ -298,6 +304,8 @@ def still(w, gates):
     w.wait_for("하나로 보기")
     w.click(EXCEL)
     w.main("다 됐어요")
+    w.aged(LOGIN, 40 * 60 + 5)
+    w.wait_for("끝났어요 40분")
 
     def pointed():
         """마우스를 올린 화면. 화면이 바뀐 직후에는 올린 표시가 풀리기도 해서 그대로인지 본다."""
