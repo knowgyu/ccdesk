@@ -1,0 +1,66 @@
+"""설정과 화면 상태를 저장하는 한 곳. 목록 프로세스와 `ccdesk set`이 쓴다."""
+import json
+import os
+
+# 새 설정은 여기에 기본값을 더한다. 저장된 값의 종류가 기본값과 다르면 기본값을 쓴다.
+DEFAULTS = {
+    "width": 34,
+    "spacing": "wide",  # compact면 폴더 사이를 띄우지 않는다
+    "folded_folders": [],  # 접은 폴더의 경로
+    "folded": False,  # 목록을 가느다란 줄로 접었는지
+    "ratio": 0.5,
+    "command": "claude",
+}
+
+
+def path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "ccdesk", "settings.json")
+
+
+_kept = {}  # 저장하지 못한 값. 이번 실행 동안만 쓴다.
+_failure = ""
+
+
+def get(name):
+    value = {**(_read() or {}), **_kept}.get(name)
+    default = DEFAULTS[name]
+    return value if type(value) is type(default) else default
+
+
+def put(name, value):
+    global _failure
+    _kept[name] = value
+    data = _read()
+    if data is None:
+        return  # 사용자가 적은 것을 지우지 않는다.
+    real = os.path.realpath(path())
+    try:
+        os.makedirs(os.path.dirname(real), exist_ok=True)
+        with open(real + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({**data, **_kept}, f, ensure_ascii=False, indent=2)
+        os.replace(real + ".tmp", real)
+    except OSError as e:
+        _failure = "설정을 저장하지 못했어요: " + (e.strerror or "")
+    else:
+        _kept.clear()
+        _failure = ""
+
+
+def trouble():
+    """설정 파일에 문제가 있으면 그 안내. 없으면 빈 글자."""
+    if _read() is None:
+        return "설정 파일을 읽지 못했어요. 고칠 때까지 바꾼 것은 저장하지 않아요."
+    return _failure
+
+
+def _read():
+    """파일에 있는 값들. 파일이 있는데 읽을 수 없으면 None."""
+    try:
+        with open(path(), encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None

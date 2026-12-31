@@ -1,0 +1,270 @@
+"""목록 칸의 프로세스: 읽고, 그리고, 입력을 동작으로 잇는다."""
+import curses
+import os
+import time
+from urllib.parse import unquote
+
+from . import desk, live, model, store, tmux, width
+from .pointer import Pointer
+from .rows import folder_name
+from .screen import MOVE, PRESS, RELEASE, RIGHT_PRESS, WHEEL_DOWN, WHEEL_UP, Menu, Mouse, Screen, row_name
+from .transcripts import Conversation, Transcripts
+
+REFRESH = 1.0
+DOUBLE = 0.3  # tmux는 이 안에 또 누르면 두 번 누른 것으로 보고, 이만큼 더 지난 뒤에 처리한다
+LOOK_OUTSIDE = 0.2  # 메뉴가 열렸거나 마우스가 막 멈췄을 때 목록 밖을 살피는 간격
+WHEEL = 3  # 휠 한 칸에 넘길 줄 수
+MOUSE_OFF = "마우스가 꺼져 있어요. 켜려면 tmux 안에서 이렇게 치세요: tmux set -g mouse on"
+
+
+class App:
+    def __init__(self, scr):
+        self.screen = Screen(scr)
+        self.transcripts = Transcripts()
+        self.page = model.ListPage()
+        if store.get("folded"):
+            self.page = model.Strip(self.page)
+        self.drawn_page, self.tops = self.page, {}  # 화면마다 넘긴 자리를 따로 기억한다
+        self.width, self.ratio = width.ListWidth(), width.Ratio()
+        self.notice = ""
+        self.cursor = None  # 키보드로 고른 줄
+        self.by_key = False  # 목록을 키보드로 쓰는 중인지
+        self.pointer = Pointer(scr.getmaxyx)
+        self.menu = None  # 열린 우클릭 메뉴
+        self.conversations, self.live, self.layout = [], {}, None
+        self.titles = {}  # 칸 번호 -> 지금 달아 둔 (제목, 폴더 이름)
+        self.asked = ""  # 한 번 더 누르면 끌 대화
+        self.watch = live.Watch()
+        self.pressed, self.double = 0, False  # 마지막으로 누른 시각과, 잇달아 두 번 눌렀는지
+        self.guard = None  # 입력을 지킬 대화 칸과 언제까지 지킬지
+        self.match_colours()
+
+    def match_colours(self):
+        """다른 터미널에서 다시 붙을 수 있으므로 그때그때 맞춘다."""
+        me = os.environ["TMUX_PANE"]
+        clients = tmux.clients(me)
+        if not clients:
+            return
+        self.pointer.check(clients, self.screen.on_button)
+        rich = tmux.colours_256(clients)
+        if rich != self.screen.rich:
+            background = self.screen.paint(rich)
+            for option in ("window-style", "window-active-style"):
+                tmux.run("set-option", "-p", "-t", me, option, background)
+
+    def refresh(self):
+        self.match_colours()
+        self.look()
+        found = self.transcripts.load()
+        known = {c.sid for c in found}
+        # 말을 걸기 전이거나 /clear 직후인 대화는 기록이 없어도 보여준다.
+        new = [Conversation(r.sid, r.cwd, r.name or "새 세션", r.time) for r in self.live.values()]
+        new += [Conversation(p.sid, unquote(p.cwd), "새 세션", p.since)
+                for p in self.layout.panes.values() if p.role == desk.ENDED]
+        self.conversations = found + [c for c in new if c.sid not in known]
+        self.set_titles()
+
+    def look(self):
+        self.layout = desk.Layout()
+        if self.layout.list and not self.layout.slots:
+            self.layout = desk.repair(width.wanted())
+        self.layout = self.width.keep(self.layout, self.pointer.held)
+        self.ratio.keep(self.layout, self.pointer.held)
+        self.live = self.watch.update(live.read(self.layout.panes), self.layout)
+        for r in self.live.values():
+            # /clear로 번호가 바뀌면 칸의 표시도 따라간다.
+            if self.layout.owns(r.pane) and self.layout.panes[r.pane].sid != r.sid:
+                tmux.tag(r.pane, sid=r.sid)
+
+    def set_titles(self):
+        """칸 위의 제목 줄을 목록에 나오는 제목과 맞춘다. 바뀐 것만 다시 단다."""
+        shown = {c.sid: (c.title, folder_name(c.cwd)) for c in self.conversations}
+        sids = {l.pane: l.sid for l in self.live.values()}
+        before, self.titles = self.titles, {}
+        for p in self.layout.panes.values():
+            if p.role == desk.EMPTY:
+                self.titles[p.id] = "빈 칸", ""
+            elif p.role in (desk.CLAUDE, desk.ENDED):
+                self.titles[p.id] = shown.get(sids.get(p.id, p.sid), ("새 세션", ""))
+        for pane, title in self.titles.items():
+            if before.get(pane) != title:
+                desk.set_title(pane, *title)
+
+    def draw(self):
+        me = self.layout.list
+        if me and me.width != self.screen.width():
+            return  # 칸 크기는 바뀌었는데 신호가 아직 안 왔다. 옛 폭으로 그리면 깨지므로 곧 올 신호를 기다린다.
+        notice = self.notice or (MOUSE_OFF if me and not me.mouse else "") or store.trouble()
+        if self.page is not self.drawn_page:
+            self.tops[self.drawn_page] = self.screen.top
+            self.drawn_page, self.cursor, self.screen.top = self.page, None, self.tops.pop(self.page, 0)
+        # 입력이 대화 칸에 있을 때는 고른 줄을 보여주지 않는다.
+        cursor = self.cursor if me and me.active else None
+        self.screen.draw(self.page.header(self), self.page.rows(self), notice, cursor,
+                         self.pointer.at, not self.pointer.hovers, self.menu)
+
+    def handle(self, event):
+        if isinstance(event, Mouse):
+            x, y, kind = event
+            if kind in (PRESS, RIGHT_PRESS):
+                self.guard = None
+                self.by_key = False
+            if kind == RELEASE:
+                if self.pointer.held:
+                    self.look()  # 끌면서 바뀐 크기는 뗀 것으로 치기 전에 가려야 한다.
+                    self.pointer.held = False
+            elif self.menu:
+                if kind in (PRESS, RIGHT_PRESS):
+                    self.menu = None
+                    self.do(self.screen.action_at(x, y) if kind == PRESS else None)
+                    self.give_back()
+            elif kind == RIGHT_PRESS:
+                self.open_menu(x, y)
+            elif kind == WHEEL_UP:
+                self.screen.scroll(-WHEEL)
+            elif kind == WHEEL_DOWN:
+                self.screen.scroll(WHEEL)
+            elif kind == PRESS:
+                self.cursor = None
+                # 첫 번째를 처리하는 동안 두 번째가 밀렸을 수 있어 넉넉히 본다.
+                self.double = time.monotonic() - self.pressed < 1
+                self.pressed = time.monotonic()
+                self.do(self.screen.action_at(x, y))
+        elif event == curses.KEY_RESIZE:
+            self.refresh()
+        elif event == "\x03":  # Ctrl+C
+            self.handle("\x1b")
+        elif not self.menu:
+            self.by_key = not self.page.typing
+            self.page.key(self, event)
+        elif event == "\x1b":
+            self.menu = None
+            self.give_back()
+
+    def give_back(self):
+        """마우스로 목록을 누르느라 옮겨 온 입력을 마지막으로 쓴 대화로 돌려준다."""
+        if self.by_key or self.menu:
+            return
+        layout = desk.Layout()
+        if self.page.typing:
+            desk.focus(layout.list)  # 앞서 누른 것 때문에 막 돌려준 뒤일 수 있다.
+        elif layout.list and layout.list.active and layout.used and layout.used.role != desk.EMPTY:
+            desk.focus(layout.used)
+
+    def open_menu(self, x, y):
+        row = self.screen.lines.get(y)
+        own = row.menu if row else ()
+        items = own or self.page.menu(self)
+        if items:
+            self.menu = Menu(x, y, items, row_name(row) if own else None)
+            self.cursor = None
+            if not self.active():
+                desk.focus(self.layout.list)  # Esc를 받으려면 입력이 목록에 있어야 한다.
+
+    def keep_focus(self):
+        """두 번 누르면 tmux가 대화로 옮긴 입력을 뒤늦게 목록으로 되돌린다. 다시 대화로 보낸다."""
+        pane, end = self.guard
+        now = tmux.run("display-message", "-p", "-t", self.layout.window, "#{pane_id}")  # 입력이 있는 칸
+        if now == os.environ["TMUX_PANE"]:
+            tmux.run("select-pane", "-t", pane)
+        elif now == pane and time.monotonic() < end:
+            return
+        self.guard = None
+
+    def active(self):
+        return tmux.run("display-message", "-p", "-t", os.environ["TMUX_PANE"], "#{pane_active}") == "1"
+
+    def check_outside(self):
+        """목록 밖에서 일어난 일은 신호로 오지 않아서 tmux에 물어본다."""
+        self.pointer.check(tmux.clients(os.environ["TMUX_PANE"]), self.screen.on_button)
+        if self.menu and not self.active():
+            self.menu = None  # 다른 칸을 눌렀다.
+
+    def do(self, action):
+        self.notice = ""
+        asked = self.asked
+        try:
+            if action:
+                self.look()  # 화면을 바꾸기 전에 보던 상태를 기억해야 끝남을 잘못 띄우지 않는다.
+                try:
+                    if not self.layout.slots:
+                        raise tmux.Problem("ccdesk 창이 없어요. ccdesk를 다시 치세요.")
+                    action(self)
+                except tmux.Problem as e:
+                    self.notice = str(e)
+                self.give_back()
+                self.refresh()
+                chosen = next((p.id for p in self.layout.slots if p.active), None)
+                if chosen and self.double:
+                    self.guard = chosen, self.pressed + 2 * DOUBLE
+        finally:
+            if self.asked == asked:
+                self.asked = ""
+
+    def move_cursor(self, step):
+        if not self.layout.list or not self.layout.list.active:
+            self.refresh()  # 방금 목록으로 입력이 옮겨 왔다.
+        rows = [r for r in self.page.rows(self) if r.action]
+        stops = [r for r in self.page.header(self) if r.action] + rows
+        names = [row_name(r) for r in stops]
+        if self.cursor not in names:
+            # 보고 있는 대화에서 출발한다. 없으면 목록의 첫 줄을 고른다.
+            here = next((r for r in rows if r.style == "current"), None)
+            if not here:
+                self.cursor = row_name(rows[0]) if rows else None
+                self.screen.reveal = True
+                return
+            self.cursor = row_name(here)
+        at = names.index(self.cursor) + step
+        self.cursor = names[max(0, min(at, len(names) - 1))]
+        self.screen.reveal = True
+
+    def press_cursor(self):
+        rows = [*self.page.header(self), *self.page.rows(self)]
+        self.do(next((r.action for r in rows if self.cursor and row_name(r) == self.cursor), None))
+
+    def loop(self):
+        self.screen.draw([], [], "대화를 읽고 있어요…")
+        due = 0
+        while True:
+            try:
+                if time.monotonic() >= due:
+                    due = time.monotonic() + REFRESH  # 읽다가 문제가 생겨도 쉬지 않고 되풀이하지 않는다.
+                    self.refresh()
+                self.draw()
+                wait = due - time.monotonic()
+                if any(r.status == live.BUSY for r in self.live.values()):
+                    wait = min(wait, model.SPIN)
+                if self.menu or self.pointer.unsure():
+                    wait = min(wait, LOOK_OUTSIDE)
+                if self.guard:
+                    wait = min(wait, 0.05)
+                event = self.screen.read(wait)
+                if event is None and self.guard:
+                    self.keep_focus()
+                if event is None and (self.menu or self.pointer.unsure()):
+                    self.check_outside()
+                # 빠르게 움직이면 밀린 신호를 모두 읽고 마지막 자리만 그린다.
+                moved = False
+                while isinstance(event, Mouse) and event.kind == MOVE:
+                    self.pointer.heard(event)
+                    moved, event = True, self.screen.read(0)
+                if event is not None:
+                    if moved:
+                        self.draw()  # 단추는 올린 줄에만 있으므로 누르기 전에 그려 둔다.
+                    self.pointer.heard(event)
+                    self.handle(event)
+            except tmux.Problem as e:
+                self.notice = str(e)
+                if not self.layout:
+                    raise
+
+
+def run():
+    for name in ("COLUMNS", "LINES"):
+        os.environ.pop(name, None)  # 있으면 curses가 칸의 크기 대신 쓴다.
+    tmux.tag(os.environ["TMUX_PANE"], role=desk.LIST)
+    # 처음 TERM이 screen이면 curses가 8색만 쓴다. tmux 안에서는 이 이름이 늘 맞다.
+    if tmux.terminfo_256("screen-256color"):
+        os.environ["TERM"] = "screen-256color"
+    curses.wrapper(lambda scr: App(scr).loop())
